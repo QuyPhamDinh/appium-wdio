@@ -66,12 +66,13 @@ export async function typeSecureText(element: ChainablePromiseElement, text: str
     }
 
     await element.click();
+    let expectedLength = 0;
     for (const character of text) {
-        const before = (await element.getText()).length;
         await element.addValue(character);
+        expectedLength += 1;
         try {
             await driver.waitUntil(
-                async () => (await element.getText()).length === before + 1,
+                async () => (await element.getText()).length === expectedLength,
                 {
                     timeout: 2000,
                     interval: 50,
@@ -80,7 +81,7 @@ export async function typeSecureText(element: ChainablePromiseElement, text: str
         } catch (error) {
             const actual = await element.getText();
             throw new Error(
-                `Secure field: expected ${before + 1} chars after ${JSON.stringify(character)}, ` +
+                `Secure field: expected ${expectedLength} chars after ${JSON.stringify(character)}, ` +
                 `got ${JSON.stringify(actual)} (${actual.length}); ` +
                 `wait failed: ${error instanceof Error ? error.message : String(error)}`,
             );
