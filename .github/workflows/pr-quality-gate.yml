@@ -1,0 +1,42 @@
+name: PR Quality Gate
+
+on:
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: pr-quality-gate-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+jobs:
+    lint-and-typecheck:
+        uses: ./.github/workflows/lint-and-typecheck.yml
+
+    ios-simulator:
+        uses: ./.github/workflows/e2e-ios-simulator.yml
+
+    android-app:
+        uses: ./.github/workflows/e2e-android-app.yml
+
+    quality-gate:
+        name: PR Quality Gate
+        if: always()
+        needs:
+            - lint-and-typecheck
+            - ios-simulator
+            - android-app
+        runs-on: ubuntu-latest
+        steps:
+            - name: Require all checks to succeed
+              env:
+                  LINT_RESULT: ${{ needs.lint-and-typecheck.result }}
+                  IOS_RESULT: ${{ needs.ios-simulator.result }}
+                  ANDROID_RESULT: ${{ needs.android-app.result }}
+              run: |
+                  if [[ "$LINT_RESULT" != "success" || "$IOS_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+                      printf 'Quality gate blocked: lint=%s, iOS=%s, Android=%s\n' \
+                          "$LINT_RESULT" "$IOS_RESULT" "$ANDROID_RESULT"
+                      exit 1
+                  fi
