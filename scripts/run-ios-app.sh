@@ -51,6 +51,8 @@ fi
 export IOS_DEVICE_NAME IOS_PLATFORM_VERSION
 export IOS_UDID="$simulator_udid"
 
+bash scripts/configure-ios-simulator.sh
+
 if (( $# > 0 )); then
     npm run ios.app -- "$@"
 else

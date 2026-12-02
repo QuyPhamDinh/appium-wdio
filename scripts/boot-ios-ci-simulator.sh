@@ -20,4 +20,5 @@ simulator_udid=$(xcrun simctl list devices available --json | node -e '
 
 echo "Waiting for $IOS_DEVICE_NAME on iOS $IOS_PLATFORM_VERSION ($simulator_udid)"
 xcrun simctl bootstatus "$simulator_udid" -b
+IOS_UDID="$simulator_udid" bash scripts/configure-ios-simulator.sh
 printf 'IOS_UDID=%s\n' "$simulator_udid" >> "$GITHUB_ENV"
