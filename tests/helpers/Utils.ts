@@ -52,7 +52,7 @@ export async function typeText(element: ChainablePromiseElement, text: string): 
 
 /**
  * Type text into a masked/secure field on iOS one character at a time,
- * verifying the masked bullet count after each character to prevent dropped keys.
+ * checking the reported value length after each character.
  */
 export async function typeSecureText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
@@ -66,18 +66,25 @@ export async function typeSecureText(element: ChainablePromiseElement, text: str
     }
 
     await element.click();
-    let expectedLength = 0;
     for (const character of text) {
+        const before = (await element.getText()).length;
         await element.addValue(character);
-        expectedLength += 1;
-        await driver.waitUntil(
-            async () => (await element.getText()).replace(/[^•]/g, '').length === expectedLength,
-            {
-                timeout: 2000,
-                interval: 50,
-                timeoutMsg: `Secure field bullet count did not reach ${expectedLength} after typing a character`,
-            },
-        );
+        try {
+            await driver.waitUntil(
+                async () => (await element.getText()).length === before + 1,
+                {
+                    timeout: 2000,
+                    interval: 50,
+                },
+            );
+        } catch (error) {
+            const actual = await element.getText();
+            throw new Error(
+                `Secure field: expected ${before + 1} chars after ${JSON.stringify(character)}, ` +
+                `got ${JSON.stringify(actual)} (${actual.length}); ` +
+                `wait failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
     }
 }
 
