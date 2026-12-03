@@ -86,15 +86,32 @@ jobs:
                   path: ${{ runner.temp }}/wda-derived-data
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
 
+            - name: Start WebDriverAgent
+              run: bash scripts/start-ios-ci-wda.sh
+
             - name: Run iOS app tests
+              shell: bash
               env:
                   IOS_APP_PREINSTALLED: 'true'
               run: |
+                  set -euo pipefail
+                  mkdir -p logs
                   if [[ -n "$IOS_TEST_SPEC" ]]; then
-                      npm run ios.app -- --spec "$IOS_TEST_SPEC"
+                      npm run ios.app -- --spec "$IOS_TEST_SPEC" 2>&1 | tee logs/wdio-runner.log
                   else
-                      npm run ios.app
+                      npm run ios.app 2>&1 | tee logs/wdio-runner.log
                   fi
+
+            - name: Stop WebDriverAgent
+              if: always()
+              run: |
+                  if [[ -f logs/wda.pid ]]; then
+                      kill "$(cat logs/wda.pid)" 2>/dev/null || true
+                  fi
+
+            - name: Collect iOS failure logs
+              if: failure()
+              run: bash scripts/collect-ios-ci-logs.sh
 
             - name: Upload iOS test reports and logs
               if: always()
