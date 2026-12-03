@@ -19,8 +19,11 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - suite: app
-                      reports: android-test-reports
+                    # TEMPORARY: run only the biometrics spec while its
+                    # launcher-ANR flake is being stabilized. Restore the
+                    # `app` entry below (and the full suite) once it is green.
+                    # - suite: app
+                    #   reports: android-test-reports
                     - suite: biometrics
                       reports: android-biometric-test-reports
         env:

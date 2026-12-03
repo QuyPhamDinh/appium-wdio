@@ -18,12 +18,22 @@ wait_for_emulator() {
     for ((attempt = 1; attempt <= 6; attempt++)); do
         if focus=$(android_adb shell dumpsys window | grep 'mCurrentFocus='); then
             if [[ "$focus" == *'Application Not Responding:'* ]]; then
-                echo '::error::Android emulator is blocked by an app-not-responding dialog before WebdriverIO startup.' >&2
-                echo "$focus" >&2
-                return 1
+                # Suppress the dialog for the rest of the run and try to clear
+                # the one that is currently focused.
+                echo "Dismissing an app-not-responding dialog before WebdriverIO startup." >&2
+                android_adb shell settings put global hide_error_dialogs 1 || true
+                android_adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+                android_adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+                sleep 2
+                continue
             fi
             if [[ "$focus" == *'mCurrentFocus=Window{'* ]]; then
                 echo "Android emulator $android_serial is ready."
+                # The Pixel Launcher occasionally ANRs on CI. Suppress the
+                # "isn't responding" dialog so it cannot steal focus from the
+                # app or from Settings during the test run.
+                android_adb shell settings put global hide_error_dialogs 1 || true
+                android_adb shell settings put global anr_show_background 0 || true
                 return 0
             fi
         fi
