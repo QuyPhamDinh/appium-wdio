@@ -86,12 +86,19 @@ jobs:
                   ditto -x -k "$RUNNER_TEMP/wdio-ios.zip" apps
                   test -d apps/wdiodemoapp.app
 
+            - name: Select Xcode and reset CoreSimulator
+              run: |
+                  sudo xcode-select -s "$DEVELOPER_DIR"
+                  sudo xcodebuild -runFirstLaunch
+                  killall -9 com.apple.CoreSimulator.CoreSimulatorService simdiskimaged 2>/dev/null || true
+
             - name: Prepare iOS simulator
               shell: bash
               run: |
                   set -euo pipefail
                   mkdir -p logs
                   SIMULATOR_UDID=$(python3 scripts/prepare-ios-simulator.py \
+                      --clean \
                       --metadata logs/simulator.json)
                   echo "IOS_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
                   python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('AutoFill:', d.get('autofill', {})); print('Typing environment:', d.get('typing', {}))"
@@ -138,6 +145,9 @@ jobs:
               run: |
                   if [[ -f logs/wda.pid ]]; then
                       kill "$(cat logs/wda.pid)" 2>/dev/null || true
+                  fi
+                  if [[ -n "${IOS_UDID:-}" ]]; then
+                      xcrun simctl terminate "$IOS_UDID" com.facebook.WebDriverAgentRunner.xctrunner 2>/dev/null || true
                   fi
 
             - name: Collect iOS simulator logs
