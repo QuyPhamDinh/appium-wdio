@@ -2,10 +2,21 @@ name: iOS App Tests (GitHub Simulator)
 
 on:
     workflow_dispatch:
+        inputs:
+            spec:
+                description: 'Optional spec file to run instead of the full suite'
+                required: false
+                default: ''
     push:
         branches:
             - main
     workflow_call:
+        inputs:
+            spec:
+                description: 'Optional spec file to run instead of the full suite'
+                required: false
+                type: string
+                default: ''
 
 permissions:
     contents: read
@@ -18,6 +29,7 @@ jobs:
             DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
             IOS_DEVICE_NAME: iPhone 16 Pro
             IOS_PLATFORM_VERSION: '18.5'
+            IOS_TEST_SPEC: ${{ inputs.spec }}
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v7
@@ -80,7 +92,12 @@ jobs:
             - name: Run iOS app tests
               env:
                   IOS_APP_PREINSTALLED: 'true'
-              run: npm run ios.app
+              run: |
+                  if [[ -n "$IOS_TEST_SPEC" ]]; then
+                      npm run ios.app -- --spec "$IOS_TEST_SPEC"
+                  else
+                      npm run ios.app
+                  fi
 
             - name: Upload iOS test reports and logs
               if: always()

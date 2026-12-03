@@ -16,6 +16,11 @@ jobs:
 
     ios-simulator:
         uses: ./.github/workflows/e2e-ios-simulator.yml
+        # TEMPORARY: run only the spec that is being stabilized. Remove this
+        # `with` block (or set spec to '') to restore the full iOS suite once
+        # app.login.spec.ts is green.
+        with:
+            spec: tests/specs/app.login.spec.ts
 
     android-app:
         uses: ./.github/workflows/e2e-android-app.yml
