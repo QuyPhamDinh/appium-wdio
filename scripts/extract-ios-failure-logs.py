@@ -263,7 +263,7 @@ def resolve_locations(raw_input: Path, ignored_outputs: set[Path]) -> ReportLoca
             continue
         if crash_reports_dir and crash_reports_dir.resolve() in rpath.parents:
             continue
-        if path.name == "test-failure-lines.log":
+        if path.name in {"test-failure-lines.log", "failure-debug-summary.log"}:
             continue
         if path.suffix.lower() in {".log", ".txt", ".out", ".err"}:
             other_logs.append(path)
@@ -727,19 +727,75 @@ def analyze_appium_log(
     return lines
 
 
+HEX_ADDR_RE = re.compile(r"\b0x[0-9a-f]+\b", re.IGNORECASE)
+SYSLOG_PREFIX_RE = re.compile(
+    r"^(?:[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.:]\d+)?(?:Z|[+-]\d{4})?)\s+"
+)
+PID_BRACKET_RE = re.compile(r"\[\d+\]")
+
+
+def normalize_error_signature(line: str) -> str:
+    sig = SYSLOG_PREFIX_RE.sub("", line)
+    sig = PID_BRACKET_RE.sub("[PID]", sig)
+    sig = HEX_ADDR_RE.sub("0xADDR", sig)
+    return sig
+
+
+def summarize_ips_file(path: Path) -> str | None:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            first_line = fh.readline().strip()
+            rest_text = fh.read(32768)
+    except OSError:
+        return None
+    if not first_line.startswith("{"):
+        return None
+    try:
+        header = json.loads(first_line)
+        body = json.loads(rest_text) if rest_text.strip().endswith("}") else {}
+    except json.JSONDecodeError:
+        body = {}
+        try:
+            header = json.loads(first_line)
+        except json.JSONDecodeError:
+            return None
+        decoder = json.JSONDecoder()
+        try:
+            body, _ = decoder.raw_decode(rest_text.lstrip())
+        except json.JSONDecodeError:
+            pass
+
+    app = header.get("app_name") or header.get("name") or path.name
+    ts = body.get("captureTime") or header.get("timestamp") or "?"
+    exc = body.get("exception") or {}
+    term = body.get("termination") or {}
+    exc_desc = f"{exc.get('type', '?')}/{exc.get('signal', '?')}" if exc else "n/a"
+    term_desc = term.get("indicator") or term.get("code") or ""
+    return f"  - {path.name}: app={app} time={ts} exception={exc_desc}" + (
+        f" termination={term_desc}" if term_desc else ""
+    )
+
+
 def summarize_extra_logs(
-    files: Iterable[Path], label: str, max_blocks_per_file: int = 25
+    files: Iterable[Path], label: str, max_unique_blocks_per_file: int = 25
 ) -> list[str]:
     file_list = sorted(files)
     if not file_list:
         return []
     lines = [f"=== {label} ({len(file_list)} file(s)) ==="]
     for path in file_list:
+        if path.suffix.lower() == ".ips":
+            ips_line = summarize_ips_file(path)
+            if ips_line:
+                lines.append(ips_line)
+                continue
+
         matched: list[str] = []
         ring: deque[tuple[int, str]] = deque(maxlen=2)
         last_printed = 0
         in_spec_reporter = False
-        blocks = 0
+        unique_blocks = 0
+        seen_sigs: dict[str, list[object]] = {}
 
         try:
             with path.open("r", encoding="utf-8", errors="replace") as fh:
@@ -747,7 +803,7 @@ def summarize_extra_logs(
                     clean = strip_ansi(raw)
                     if '"spec" Reporter:' in clean:
                         in_spec_reporter = True
-                        blocks += 1
+                        unique_blocks += 1
                         matched.append(f"  [SPEC REPORTER line {lno}] {clean}")
                         last_printed = lno
                         continue
@@ -758,23 +814,40 @@ def summarize_extra_logs(
                             in_spec_reporter = False
                         continue
 
-                    if GENERIC_ERROR_RE.search(clean) and blocks < max_blocks_per_file:
-                        blocks += 1
-                        for ctx_no, ctx_line in ring:
-                            if ctx_no > last_printed:
-                                matched.append(f"    {ctx_no}: {truncate_line(ctx_line)}")
-                                last_printed = ctx_no
-                        if lno > last_printed:
-                            matched.append(f"    {lno}: {truncate_line(clean)}")
-                            last_printed = lno
+                    if GENERIC_ERROR_RE.search(clean):
+                        sig = normalize_error_signature(clean)
+                        if sig in seen_sigs:
+                            entry = seen_sigs[sig]
+                            entry[1] = int(entry[1]) + 1
+                            entry[2] = lno
+                        elif unique_blocks < max_unique_blocks_per_file:
+                            unique_blocks += 1
+                            for ctx_no, ctx_line in ring:
+                                if ctx_no > last_printed:
+                                    matched.append(f"    {ctx_no}: {truncate_line(ctx_line)}")
+                                    last_printed = ctx_no
+                            idx_in_matched = len(matched)
+                            if lno > last_printed:
+                                matched.append(f"    {lno}: {truncate_line(clean)}")
+                                last_printed = lno
+                            seen_sigs[sig] = [idx_in_matched, 0, lno]
 
                     ring.append((lno, clean))
         except OSError as exc:
             lines.append(f"  - {path}: unreadable ({exc})")
             continue
 
+        for idx_in_matched, rep_count, last_rep_lno in seen_sigs.values():
+            if int(rep_count) > 0:
+                matched[int(idx_in_matched)] += (
+                    f"  [repeated {rep_count} more time(s), last at L{last_rep_lno}]"
+                )
+
         if matched:
-            lines.append(f"--- {path.name} ({blocks} match(es)) ---")
+            total_hits = unique_blocks + sum(int(v[1]) for v in seen_sigs.values())
+            lines.append(
+                f"--- {path.name} ({unique_blocks} unique match(es), {total_hits} total) ---"
+            )
             lines.extend(matched)
 
     if len(lines) == 1:
@@ -795,22 +868,37 @@ def summarize_wda_launch(path: Path | None) -> list[str]:
         for idx, raw in enumerate(fh, 1):
             total_lines = idx
             clean = strip_ansi(raw)
-            tail.append((idx, clean))
-            if clean.startswith("=== [wda]") or "ServerURLHere" in clean or "TEST" in clean:
+            if "setsockopt SO_" not in clean:
+                tail.append((idx, clean))
+            if (
+                clean.startswith("=== [wda]")
+                or clean.startswith("[wda]")
+                or "ServerURLHere" in clean
+                or "Using singleton test manager" in clean
+                or "Using general test manager" in clean
+                or "BUILD INTERRUPTED" in clean
+            ):
                 markers.append((idx, clean))
-            elif GENERIC_ERROR_RE.search(clean) or "CodeSign" in clean or "fatal" in clean.lower():
+            elif (
+                "setsockopt SO_" not in clean
+                and (
+                    GENERIC_ERROR_RE.search(clean)
+                    or "CodeSign" in clean
+                    or "fatal" in clean.lower()
+                )
+            ):
                 error_lines.append((idx, clean))
 
     lines.append(f"Total lines: {total_lines}")
     if markers:
         lines.append("Milestones:")
-        for lno, text in markers[:20]:
+        for lno, text in markers[:40]:
             lines.append(f"  {lno}: {truncate_line(text)}")
     if error_lines:
         lines.append(f"Matched launch errors ({len(error_lines)}, showing up to 20):")
         for lno, text in error_lines[:20]:
             lines.append(f"  {lno}: {truncate_line(text)}")
-    lines.append("Tail:")
+    lines.append("Tail (filtered socket option noise):")
     for lno, text in tail:
         if text:
             lines.append(f"  {lno}: {truncate_line(text)}")
