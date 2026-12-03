@@ -53,29 +53,55 @@ export async function dismissAndroidAnrDialog(): Promise<boolean> {
     return true;
 }
 
+/**
+ * Type text into a non-secure field.
+ *
+ * On iOS, focus the field and wait for the software keyboard before bulk
+ * typing so leading keystrokes are not dropped during keyboard presentation,
+ * then verify the resulting text and retry if any characters were missed.
+ */
 export async function typeText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
         await element.setValue(text);
         return;
     }
 
-    // Bulk typing on iOS can drop characters.
-    await element.clearValue();
     if (text === '') {
+        await element.clearValue();
         return;
     }
 
-    await element.click();
-    let expectedText = '';
-    for (const character of text) {
-        await element.addValue(character);
-        expectedText += character;
-        await expect(element).toHaveText(expectedText, {
-            trim: false,
-            wait: 2000,
-            message: `Text did not match after typing ${JSON.stringify(character)}`,
-        });
+    let actualText = '';
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        await element.click();
+        if (!(await driver.isKeyboardShown())) {
+            await driver.waitUntil(async () => driver.isKeyboardShown(), {
+                timeout: 2500,
+                interval: 100,
+            }).catch(() => undefined);
+        }
+        await element.setValue(text);
+
+        const matched = await driver.waitUntil(
+            async () => {
+                actualText = await element.getText();
+                return actualText === text;
+            },
+            {
+                timeout: 1000,
+                interval: 100,
+            },
+        ).catch(() => false);
+
+        if (matched) {
+            return;
+        }
     }
+
+    throw new Error(
+        `Text did not match after ${maxAttempts} attempts: expected ${JSON.stringify(text)}, got ${JSON.stringify(actualText)}`,
+    );
 }
 
 async function dismissIosStrongPasswordPrompt(): Promise<void> {
