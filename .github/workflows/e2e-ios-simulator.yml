@@ -24,7 +24,9 @@ permissions:
 jobs:
     ios-app:
         runs-on: macos-15
-        timeout-minutes: 30
+        # Boot + warm-up can legitimately take a while on a cold runner; the
+        # individual steps still have tighter timeouts.
+        timeout-minutes: 45
         env:
             DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
             IOS_DEVICE_NAME: iPhone 16 Pro
@@ -76,18 +78,52 @@ jobs:
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
 
             - name: Warm up iOS simulator
-              timeout-minutes: 8
+              timeout-minutes: 15
               shell: bash
               run: |
+                  set -euo pipefail
                   mkdir -p logs
-                  {
-                      echo 'Installing the demo app'
-                      time xcrun simctl install "$IOS_UDID" apps/wdiodemoapp.app
-                      echo 'Launching the demo app'
-                      time xcrun simctl launch "$IOS_UDID" org.wdiodemoapp
-                      echo 'Terminating the demo app'
-                      time xcrun simctl terminate "$IOS_UDID" org.wdiodemoapp
-                  } 2>&1 | tee logs/ios-simulator-warm-up.log
+                  exec > >(tee logs/ios-simulator-warm-up.log) 2>&1
+
+                  with_timeout() {
+                      local seconds=$1
+                      shift
+                      perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
+                  }
+
+                  restart_simulator() {
+                      echo 'Restarting the simulator after a stalled launch' >&2
+                      xcrun simctl shutdown "$IOS_UDID" >/dev/null 2>&1 || true
+                      sleep 5
+                      xcrun simctl bootstatus "$IOS_UDID" -b
+                      open -a Simulator --args -CurrentDeviceUDID "$IOS_UDID" >/dev/null 2>&1 || true
+                      sleep 10
+                  }
+
+                  open -a Simulator --args -CurrentDeviceUDID "$IOS_UDID" >/dev/null 2>&1 || true
+
+                  launched=false
+                  for attempt in 1 2; do
+                      echo "Installing and launching the demo app (attempt $attempt)"
+                      if ! with_timeout 180 xcrun simctl install "$IOS_UDID" apps/wdiodemoapp.app; then
+                          echo 'App installation stalled' >&2
+                          restart_simulator
+                          continue
+                      fi
+                      if with_timeout 300 xcrun simctl launch "$IOS_UDID" org.wdiodemoapp; then
+                          launched=true
+                          break
+                      fi
+                      restart_simulator
+                  done
+
+                  if [[ "$launched" != true ]]; then
+                      echo '::error::The demo app did not launch after retrying' >&2
+                      exit 1
+                  fi
+
+                  echo 'Terminating the demo app'
+                  with_timeout 60 xcrun simctl terminate "$IOS_UDID" org.wdiodemoapp >/dev/null 2>&1 || true
 
             - name: Run iOS app tests
               env:
