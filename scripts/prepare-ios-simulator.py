@@ -249,6 +249,32 @@ def shutdown_simulator(udid: str, timeout_seconds: float = 60.0) -> None:
     raise SystemExit(f"error: simulator {udid} did not shut down within {timeout_seconds:.0f}s")
 
 
+def erase_simulator(udid: str) -> None:
+    state = device_state(udid)
+    if state and state != "Shutdown":
+        shutdown_simulator(udid)
+    log(f"erasing simulator {udid} for clean boot state")
+    run(["xcrun", "simctl", "erase", udid], timeout=120)
+
+
+def verify_testmanagerd(udid: str, timeout_seconds: float = 15.0) -> bool:
+    """Confirm testmanagerd is registered in the booted simulator's launchd domain."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            ["xcrun", "simctl", "spawn", udid, "launchctl", "print", "system/com.apple.testmanagerd"],
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        if result.returncode == 0:
+            log("testmanagerd service verified in simulator launchd domain")
+            return True
+        time.sleep(1)
+    log("warning: com.apple.testmanagerd not yet visible in simulator launchd domain")
+    return False
+
+
 def ensure_booted(device: Device, already_booted: bool) -> None:
     if already_booted:
         log("simulator already booted")
@@ -768,6 +794,11 @@ def main() -> int:
         type=Path,
         help="Write the selected device metadata as JSON.",
     )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Erase the selected simulator before provisioning so stale state does not persist.",
+    )
     args = parser.parse_args()
 
     pin = load_pin(args.pin) if args.pin.exists() else None
@@ -796,13 +827,17 @@ def main() -> int:
             + "\n"
         )
 
-    booted_before = device.udid in booted_udids()
-    if booted_before and not password_autofill_profiles_disabled(
-        read_password_autofill_profiles(device.udid)
-    ):
-        log("booted simulator lacks disabled AutoFill profile; rebooting to apply offline")
-        shutdown_simulator(device.udid)
+    if args.clean:
+        erase_simulator(device.udid)
         booted_before = False
+    else:
+        booted_before = device.udid in booted_udids()
+        if booted_before and not password_autofill_profiles_disabled(
+            read_password_autofill_profiles(device.udid)
+        ):
+            log("booted simulator lacks disabled AutoFill profile; rebooting to apply offline")
+            shutdown_simulator(device.udid)
+            booted_before = False
 
     if not booted_before:
         disable_autofill_preboot(device)
@@ -851,6 +886,11 @@ def main() -> int:
 
     install.result()
     verify_install(device.udid)
+    testmanagerd_ready = verify_testmanagerd(device.udid)
+    if args.metadata:
+        metadata = json.loads(args.metadata.read_text())
+        metadata["testmanagerd_ready"] = testmanagerd_ready
+        args.metadata.write_text(json.dumps(metadata, indent=2) + "\n")
     log(
         "app install confirmed in "
         f"{time.monotonic() - boot_started:.1f}s (overlapped with boot)"

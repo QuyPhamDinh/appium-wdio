@@ -12,6 +12,15 @@ if [[ -d "$simulator_logs" ]]; then
     fi
 fi
 
+if [[ -n "${IOS_UDID:-}" ]]; then
+    python3 -c 'import subprocess, sys
+with open("logs/sim-testmanagerd.log", "w") as out:
+    subprocess.run(sys.argv[1:], stdout=out, stderr=subprocess.STDOUT, timeout=30)' \
+        xcrun simctl spawn "$IOS_UDID" log show --style compact --last 5m \
+        --predicate 'process == "testmanagerd" OR process == "WebDriverAgentRunner-Runner" OR subsystem == "com.apple.dt.xctest"' \
+        2>/dev/null || true
+fi
+
 crash_reports="${HOME}/Library/Logs/DiagnosticReports"
 if [[ -d "$crash_reports" ]]; then
     mkdir -p logs/crash-reports
