@@ -25,6 +25,34 @@ export async function dismissKeyboardIfShown(
     await fallbackTarget.click();
 }
 
+/**
+ * Dismiss the Android "app isn't responding" dialog if one is shown.
+ *
+ * GitHub Actions emulators occasionally raise an ANR for the Pixel Launcher
+ * while the demo app is starting. The dialog belongs to the `android` package
+ * and steals focus from the app under test, so dismiss it and let the caller
+ * retry whatever it was waiting for.
+ *
+ * @returns `true` when a dialog was dismissed
+ */
+export async function dismissAndroidAnrDialog(): Promise<boolean> {
+    if (!driver.isAndroid) {
+        return false;
+    }
+
+    const waitButton = $('android=new UiSelector().resourceId("android:id/aerr_wait")');
+    if (!(await waitButton.isDisplayed().catch(() => false))) {
+        return false;
+    }
+
+    try {
+        await waitButton.click();
+    } catch {
+        return false;
+    }
+    return true;
+}
+
 export async function typeText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
         await element.setValue(text);

@@ -1,3 +1,5 @@
+import { dismissAndroidAnrDialog } from '../../helpers/Utils.js';
+
 export default class TabBar {
     static async openHome () {
         await $('~Home').click();
@@ -30,17 +32,11 @@ export default class TabBar {
                 timeout: 20000,
             });
         } catch (error) {
-            // GitHub Actions emulators occasionally show a "Pixel Launcher isn't
-            // responding" ANR dialog that steals focus from the demo app. It is
-            // not caused by the app under test, so dismiss it and try again.
-            if (!driver.isAndroid) {
+            // A launcher ANR dialog steals focus from the demo app. It is not
+            // caused by the app under test, so dismiss it and try again.
+            if (!(await dismissAndroidAnrDialog())) {
                 throw error;
             }
-            const waitButton = $('android=new UiSelector().resourceId("android:id/aerr_wait")');
-            if (!(await waitButton.isDisplayed().catch(() => false))) {
-                throw error;
-            }
-            await waitButton.click();
             return await homeTab.waitForDisplayed({
                 timeout: 20000,
             });
