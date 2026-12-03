@@ -6,9 +6,10 @@ The approach is framework agnostic and relies on three ideas that matter on
 cold CI runners:
 
 * AutoFill and keyboard preferences are written while the device is shut down,
-  so iOS reads them during boot. This avoids a second boot (and the launch
-  stalls that came with it) and still keeps the strong-password cover view
-  away from secure text fields.
+  so iOS reads them during boot. On a cold simulator without managed
+  configuration profile plists yet, the script performs an initial boot to
+  materialize ``UserConfigurationProfiles``, shuts down, sets
+  ``allowPasswordAutoFill`` to ``NO``, and boots cleanly for the test run.
 * The demo app is installed while ``simctl bootstatus`` is still running.
   ``simctl install`` is accepted as soon as the device is ``Booted`` and it
   blocks instead of failing, so the install hides behind the boot.
@@ -34,6 +35,41 @@ RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-"
 DEFAULT_PIN = Path("ci/simulator.json")
 DEFAULT_APP = Path("apps/wdiodemoapp.app")
 APP_BUNDLE_ID = "org.wdiodemoapp"
+
+AUTOFILL_BOOL_PREFS: tuple[tuple[str, dict[str, bool]], ...] = (
+    (
+        "com.apple.WebUI",
+        {
+            "AutoFillPasswords": False,
+            "SavePasswords": False,
+        },
+    ),
+    (
+        "com.apple.Safari",
+        {
+            "AutoFillPasswords": False,
+            "OfferToSaveLoginCredentials": False,
+        },
+    ),
+    (
+        "com.apple.UIKit.StartUpOptions",
+        {
+            "DidShowStrongPasswordIntroduction": True,
+        },
+    ),
+    (
+        "com.apple.Passwords",
+        {
+            "AutoFillPromptDisabled": True,
+        },
+    ),
+)
+PASSWORD_AUTOFILL_PROFILE_PATHS = (
+    "Library/UserConfigurationProfiles/EffectiveUserSettings.plist",
+    "Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist",
+    "Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist",
+)
+PASSWORD_AUTOFILL_PROFILE_KEY = "restrictedBool.allowPasswordAutoFill.value"
 
 EN_US_KEYBOARD = "en_US@sw=QWERTY;hw=Automatic"
 KEYBOARD_PREFERENCES_DOMAIN = "com.apple.keyboard.preferences"
@@ -187,6 +223,32 @@ def booted_udids() -> set[str]:
     return {entry["udid"] for entries in devices.values() for entry in entries}
 
 
+def device_state(udid: str) -> str:
+    output = capture(["xcrun", "simctl", "list", "devices", "-j"], timeout=120)
+    devices = json.loads(output)["devices"]
+    for entries in devices.values():
+        for entry in entries:
+            if entry.get("udid") == udid:
+                return str(entry.get("state") or "")
+    return ""
+
+
+def shutdown_simulator(udid: str, timeout_seconds: float = 60.0) -> None:
+    log("shutting down simulator to apply managed AutoFill configuration")
+    subprocess.run(
+        ["xcrun", "simctl", "shutdown", udid],
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        if device_state(udid) == "Shutdown":
+            return
+        time.sleep(1)
+    raise SystemExit(f"error: simulator {udid} did not shut down within {timeout_seconds:.0f}s")
+
+
 def ensure_booted(device: Device, already_booted: bool) -> None:
     if already_booted:
         log("simulator already booted")
@@ -200,17 +262,20 @@ def ensure_booted(device: Device, already_booted: bool) -> None:
 # ---------------------------------------------------------------------------
 
 
+def simulator_data_dir(udid: str) -> Path:
+    return Path.home() / "Library/Developer/CoreSimulator/Devices" / udid / "data"
+
+
 def preferences_dir(udid: str) -> Path:
-    return (
-        Path.home()
-        / "Library/Developer/CoreSimulator/Devices"
-        / udid
-        / "data/Library/Preferences"
-    )
+    return simulator_data_dir(udid) / "Library/Preferences"
+
+
+def domain_plist(udid: str, domain: str) -> Path:
+    return preferences_dir(udid) / f"{domain}.plist"
 
 
 def autofill_plist(udid: str) -> Path:
-    return preferences_dir(udid) / "com.apple.WebUI.plist"
+    return domain_plist(udid, "com.apple.WebUI")
 
 
 def global_preferences_plist(udid: str) -> Path:
@@ -281,31 +346,90 @@ def plist_set_bool(path: Path, key: str, value: bool) -> None:
     plist_buddy(path, f"Add :{key} bool {'true' if value else 'false'}")
 
 
+def read_password_autofill_profiles(udid: str) -> dict[str, str]:
+    data_dir = simulator_data_dir(udid)
+    values: dict[str, str] = {}
+    for relative_path in PASSWORD_AUTOFILL_PROFILE_PATHS:
+        path = data_dir / relative_path
+        if not path.exists():
+            continue
+        value = plist_bool(path, PASSWORD_AUTOFILL_PROFILE_KEY)
+        if value is not None:
+            values[path.name] = value
+    return values
+
+
+def password_autofill_profiles_disabled(profiles: dict[str, str]) -> bool:
+    return bool(profiles) and all(value in {"false", "0"} for value in profiles.values())
+
+
+def wait_for_password_autofill_profiles(
+    udid: str, timeout_seconds: float = 20.0
+) -> dict[str, str]:
+    deadline = time.monotonic() + timeout_seconds
+    profiles: dict[str, str] = {}
+    while time.monotonic() < deadline:
+        profiles = read_password_autofill_profiles(udid)
+        if len(profiles) == len(PASSWORD_AUTOFILL_PROFILE_PATHS):
+            return profiles
+        if profiles:
+            # Give CoreSimulator/profiled a brief moment to finish writing sibling plists.
+            time.sleep(2)
+            return read_password_autofill_profiles(udid)
+        time.sleep(1)
+    return profiles
+
+
+def disable_password_autofill_profiles(udid: str) -> dict[str, str]:
+    data_dir = simulator_data_dir(udid)
+    for relative_path in PASSWORD_AUTOFILL_PROFILE_PATHS:
+        path = data_dir / relative_path
+        if not path.exists():
+            continue
+        if plist_bool(path, PASSWORD_AUTOFILL_PROFILE_KEY) is None:
+            continue
+        run(
+            [
+                "plutil",
+                "-replace",
+                PASSWORD_AUTOFILL_PROFILE_KEY,
+                "-bool",
+                "NO",
+                str(path),
+            ],
+            timeout=60,
+        )
+    return read_password_autofill_profiles(udid)
+
+
 def disable_autofill_preboot(device: Device) -> None:
-    """Disable Password AutoFill before boot by editing the preferences file.
+    """Disable Password AutoFill before boot by editing preferences and profile plists.
 
     The first ``simctl spawn`` on a cold simulator can spend minutes waiting
-    for services, so the value is written to disk while the device is shut
-    down and read by the simulator during boot.
+    for services, and iOS reads managed configuration profiles only during
+    boot, so values are written to disk while the device is shut down.
     """
-    path = autofill_plist(device.udid)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    plist_buddy(path, "Delete :AutoFillPasswords")
-    run(
-        [
-            "/usr/libexec/PlistBuddy",
-            "-c",
-            "Add :AutoFillPasswords bool false",
-            str(path),
-        ],
-        timeout=60,
-    )
-    value = plist_bool(path, "AutoFillPasswords")
-    if value not in {"false", "0"}:
+    for domain, settings in AUTOFILL_BOOL_PREFS:
+        path = domain_plist(device.udid, domain)
+        ensure_plist(path)
+        for key, value in settings.items():
+            plist_set_bool(path, key, value)
+            actual = plist_bool(path, key)
+            expected = {"true", "1"} if value else {"false", "0"}
+            if actual not in expected:
+                raise SystemExit(
+                    f"error: could not set {domain} {key} before boot (value={actual!r})"
+                )
+
+    profiles = disable_password_autofill_profiles(device.udid)
+    if profiles and not password_autofill_profiles_disabled(profiles):
         raise SystemExit(
-            f"error: could not disable AutoFill before boot (value={value!r})"
+            f"error: could not disable managed Password AutoFill before boot ({profiles!r})"
         )
-    log("AutoFill disabled in the simulator preferences before boot")
+    log(
+        "AutoFill disabled in simulator preferences before boot"
+        + (f" (profiles={profiles})" if profiles else " (no profile plists yet)")
+    )
 
 
 def configure_typing_preboot(device: Device) -> None:
@@ -420,24 +544,49 @@ def read_live_autofill(udid: str) -> str:
 
 def configure_autofill_live(udid: str) -> None:
     log("setting AutoFill through the booted simulator")
-    run(
-        [
-            "xcrun",
-            "simctl",
-            "spawn",
-            udid,
-            "defaults",
-            "write",
-            "com.apple.WebUI",
-            "AutoFillPasswords",
-            "-bool",
-            "false",
-        ],
-        timeout=300,
-    )
+    for domain, settings in AUTOFILL_BOOL_PREFS:
+        for key, value in settings.items():
+            run(
+                [
+                    "xcrun",
+                    "simctl",
+                    "spawn",
+                    udid,
+                    "defaults",
+                    "write",
+                    domain,
+                    key,
+                    "-bool",
+                    "true" if value else "false",
+                ],
+                timeout=300,
+            )
     value = read_live_autofill(udid)
     if value not in {"0", "false"}:
         log(f"warning: AutoFillPasswords is {value!r}, expected '0'")
+
+
+def verify_autofill_environment(udid: str) -> dict[str, object]:
+    webui_value = plist_bool(autofill_plist(udid), "AutoFillPasswords") or ""
+    if webui_value not in {"false", "0"}:
+        live_value = read_live_autofill(udid)
+        if live_value in {"0", "false"}:
+            webui_value = live_value
+    profiles = read_password_autofill_profiles(udid)
+    profiles_ok = password_autofill_profiles_disabled(profiles)
+    webui_ok = webui_value in {"false", "0"}
+    if webui_ok and profiles_ok:
+        log(f"AutoFill verified off (AutoFillPasswords={webui_value}, profiles={profiles})")
+    else:
+        log(
+            "warning: Password AutoFill may still be active "
+            f"(AutoFillPasswords={webui_value!r}, profiles={profiles!r})"
+        )
+    return {
+        "AutoFillPasswords": webui_value,
+        "profiles": profiles,
+        "disabled": webui_ok and profiles_ok,
+    }
 
 
 def export_defaults(udid: str, domain: str) -> dict[str, object]:
@@ -648,9 +797,31 @@ def main() -> int:
         )
 
     booted_before = device.udid in booted_udids()
+    if booted_before and not password_autofill_profiles_disabled(
+        read_password_autofill_profiles(device.udid)
+    ):
+        log("booted simulator lacks disabled AutoFill profile; rebooting to apply offline")
+        shutdown_simulator(device.udid)
+        booted_before = False
+
     if not booted_before:
         disable_autofill_preboot(device)
         configure_typing_preboot(device)
+
+        # Managed configuration profiles (`UserConfigurationProfiles`) only
+        # exist after the simulator's first boot, and iOS only reads them
+        # during boot. On a cold simulator, boot once to materialize them,
+        # shut down, patch `allowPasswordAutoFill` offline, then boot cleanly.
+        if not read_password_autofill_profiles(device.udid):
+            log("cold simulator has no AutoFill profile plists yet; performing initial boot")
+            init_boot_started = time.monotonic()
+            ensure_booted(device, False)
+            run(["xcrun", "simctl", "bootstatus", device.udid, "-b"], timeout=600)
+            log(f"initial boot finished in {time.monotonic() - init_boot_started:.1f}s")
+            wait_for_password_autofill_profiles(device.udid)
+            shutdown_simulator(device.udid)
+            disable_autofill_preboot(device)
+            configure_typing_preboot(device)
 
     boot_started = time.monotonic()
     ensure_booted(device, booted_before)
@@ -668,12 +839,13 @@ def main() -> int:
         if value not in {"false", "0"}:
             log("preboot AutoFill value was not preserved; falling back")
             configure_autofill_live(device.udid)
-    log("AutoFill verified")
+    autofill = verify_autofill_environment(device.udid)
 
     typing = ensure_typing_environment(device.udid)
     typing["input_assist"] = "off" if input_assist_disabled(typing) else "on"
     if args.metadata:
         metadata = json.loads(args.metadata.read_text())
+        metadata["autofill"] = autofill
         metadata["typing"] = typing
         args.metadata.write_text(json.dumps(metadata, indent=2) + "\n")
 

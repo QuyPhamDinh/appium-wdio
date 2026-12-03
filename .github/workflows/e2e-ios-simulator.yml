@@ -59,7 +59,7 @@ jobs:
                   SIMULATOR_UDID=$(python3 scripts/prepare-ios-simulator.py \
                       --metadata logs/simulator.json)
                   echo "IOS_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
-                  python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('Typing environment:', d.get('typing', {}))"
+                  python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('AutoFill:', d.get('autofill', {})); print('Typing environment:', d.get('typing', {}))"
 
             - name: Get Xcode build version
               id: xcode

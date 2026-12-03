@@ -78,17 +78,68 @@ export async function typeText(element: ChainablePromiseElement, text: string): 
     }
 }
 
+async function dismissIosStrongPasswordPrompt(): Promise<void> {
+    const chooseOwnButton = $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND (name == "Choose My Own Password" OR label == "Choose My Own Password")',
+    );
+    if (await chooseOwnButton.isDisplayed().catch(() => false)) {
+        await chooseOwnButton.click().catch(() => undefined);
+        return;
+    }
+
+    const otherOptionsButton = $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND (name CONTAINS "Other Options" OR label CONTAINS "Other Options" OR name == "Other Passwords" OR label == "Other Passwords")',
+    );
+    if (await otherOptionsButton.isDisplayed().catch(() => false)) {
+        await otherOptionsButton.click().catch(() => undefined);
+        await chooseOwnButton.waitForDisplayed({ timeout: 2000 }).catch(() => undefined);
+        if (await chooseOwnButton.isDisplayed().catch(() => false)) {
+            await chooseOwnButton.click().catch(() => undefined);
+        }
+    }
+}
+
+async function isIosStrongPasswordCoverActive(element: ChainablePromiseElement): Promise<boolean> {
+    const coverText = $(
+        '-ios predicate string:value CONTAINS "Automatic Strong Password" OR label CONTAINS "Automatic Strong Password" OR name CONTAINS "Automatic Strong Password"',
+    );
+    if (await coverText.isDisplayed().catch(() => false)) {
+        return true;
+    }
+
+    const value = await element.getAttribute('value').catch(() => '');
+    return typeof value === 'string' && /Automatic Strong Password/i.test(value);
+}
+
 /**
  * Type text into a masked/secure field.
  *
  * iOS 18 shows an "Automatic Strong Password" AutoFill cover view over
- * `newPassword` fields. Per-character `addValue` calls are swallowed by that
- * cover view, leaving the field empty. A single `setValue` call types the
- * whole value in one go and the field ends up populated, so rely on the form
- * submission to verify the result.
+ * `newPassword` fields when Password AutoFill is active. Dismiss any strong
+ * password prompt before typing and retry once if the cover view still
+ * intercepts input.
  */
 export async function typeSecureText(element: ChainablePromiseElement, text: string): Promise<void> {
-    await element.setValue(text);
+    if (!driver.isIOS) {
+        await element.setValue(text);
+        return;
+    }
+
+    if (text === '') {
+        await element.clearValue();
+        return;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await element.click();
+        await dismissIosStrongPasswordPrompt();
+        await element.setValue(text);
+        if (!(await isIosStrongPasswordCoverActive(element))) {
+            return;
+        }
+        await dismissIosStrongPasswordPrompt();
+        await element.clearValue().catch(() => undefined);
+    }
 }
 
 /**
