@@ -3,7 +3,7 @@ import LoginScreen from '../screenobjects/LoginScreen.js';
 import Biometrics from '../helpers/Biometrics.js';
 import NativeAlert from '../screenobjects/components/NativeAlert.js';
 import AndroidSettings from '../screenobjects/AndroidSettings.js';
-import { executeInHomeScreenContext, getAppId, relaunchApp } from '../helpers/Utils.js';
+import { activateDemoApp, executeInHomeScreenContext, getAppId, relaunchApp } from '../helpers/Utils.js';
 import { BUNDLE_ID, PACKAGE_NAME } from '../helpers/Constants.js';
 
 /**
@@ -61,13 +61,27 @@ describe('WebdriverIO and Appium, when interacting with a biometric button,', ()
         await NativeAlert.waitForTextToContain('Success');
 
         if (driver.isIOS) {
-            // Wait for the SpringBoard Face ID / Touch ID overlay to disappear before dismissing the app alert.
-            // Its dismissal is timing-dependent and outside the app's control, so do not fail if it lingers;
-            // the app's Success alert above is what the test asserts.
-            await executeInHomeScreenContext(async () => {
+            // The SpringBoard Face ID / Touch ID overlay normally dismisses itself once the
+            // match is delivered. On the simulator it sometimes stays frozen on screen and
+            // blocks taps on the app alert, so send the app to the background in that case.
+            const overlayDismissed = await executeInHomeScreenContext(async () => {
                 const prompt = $('-ios predicate string:type == "XCUIElementTypeStaticText" AND (name == "Face ID" OR name BEGINSWITH "Touch ID")');
-                await prompt.waitForDisplayed({ reverse: true, timeout: 5000 }).catch(() => undefined);
+                const dismissed = await prompt
+                    .waitForDisplayed({ reverse: true, timeout: 5000 })
+                    .then(() => true)
+                    .catch(() => false);
+
+                if (!dismissed) {
+                    await driver.execute('mobile: pressButton', { name: 'home' });
+                }
+
+                return dismissed;
             });
+
+            if (!overlayDismissed) {
+                await driver.pause(1000);
+                await activateDemoApp(getAppId());
+            }
         }
 
         // Close the alert
