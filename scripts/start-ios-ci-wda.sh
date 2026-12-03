@@ -34,7 +34,7 @@ probe_endpoint() {
     local url="$1"
     local path="$2"
     local max_time="$3"
-    local body_file err_file rc status_code body err_text
+    local body_file err_file rc status_code body err_text is_ready
     body_file=$(mktemp)
     err_file=$(mktemp)
     rc=0
@@ -43,6 +43,25 @@ probe_endpoint() {
         "${url}${path}" 2>"$err_file") || rc=$?
     body=$(tr '\r\n' ' ' < "$body_file" | cut -c1-240)
     err_text=$(tr '\r\n' ' ' < "$err_file" | cut -c1-240)
+
+    is_ready=1
+    if [[ "$rc" -eq 0 && "$status_code" == "200" ]]; then
+        if [[ "$path" == "/health" ]]; then
+            if grep -q "I-AM-ALIVE" "$body_file"; then
+                is_ready=0
+            fi
+        elif python3 -c '
+import json, sys
+with open(sys.argv[1], "rb") as fh:
+    data = json.load(fh)
+value = data.get("value")
+ready = data.get("ready") is True or (isinstance(value, dict) and value.get("ready") is True)
+sys.exit(0 if ready else 1)
+' "$body_file" 2>/dev/null; then
+            is_ready=0
+        fi
+    fi
+
     rm -f "$body_file" "$err_file"
 
     LAST_PROBE_SUMMARY="rc=${rc} http=${status_code:-000}"
@@ -53,11 +72,7 @@ probe_endpoint() {
         LAST_PROBE_SUMMARY="${LAST_PROBE_SUMMARY} body=${body}"
     fi
 
-    if [[ "$path" == "/health" ]]; then
-        [[ "$rc" -eq 0 && "$status_code" == "200" && "$body" == *"I-AM-ALIVE"* ]]
-    else
-        [[ "$rc" -eq 0 && "$status_code" == "200" && ( "$body" == *'"ready":true'* || "$body" == *'"ready": true'* ) ]]
-    fi
+    return "$is_ready"
 }
 
 is_wda_ready() {
