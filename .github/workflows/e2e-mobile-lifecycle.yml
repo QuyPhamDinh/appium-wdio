@@ -81,11 +81,20 @@ jobs:
                   curl --fail --silent --show-error --location \
                     https://github.com/webdriverio/native-demo-app/releases/download/v2.2.0/ios.simulator.wdio.native.app.v2.2.0.zip \
                     --output "$RUNNER_TEMP/wdio-ios.zip"
+                  echo "84c7efda441f7a8ed37bb1527bae357de8a44a16f878996d52bdfd9d58a8c66a  $RUNNER_TEMP/wdio-ios.zip" \
+                    | shasum -a 256 -c -
                   ditto -x -k "$RUNNER_TEMP/wdio-ios.zip" apps
                   test -d apps/wdiodemoapp.app
 
-            - name: Boot iOS simulator
-              run: bash scripts/boot-ios-ci-simulator.sh
+            - name: Prepare iOS simulator
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p logs
+                  SIMULATOR_UDID=$(python3 scripts/prepare-ios-simulator.py \
+                      --metadata logs/simulator.json)
+                  echo "IOS_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+                  python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('Typing environment:', d.get('typing', {}))"
 
             - name: Get Xcode build version
               id: xcode
@@ -111,20 +120,6 @@ jobs:
               with:
                   path: ${{ runner.temp }}/wda-derived-data
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
-
-            - name: Warm up iOS simulator
-              timeout-minutes: 8
-              shell: bash
-              run: |
-                  mkdir -p logs
-                  {
-                      echo 'Installing the demo app'
-                      time xcrun simctl install "$IOS_UDID" apps/wdiodemoapp.app
-                      echo 'Launching the demo app'
-                      time xcrun simctl launch "$IOS_UDID" org.wdiodemoapp
-                      echo 'Terminating the demo app'
-                      time xcrun simctl terminate "$IOS_UDID" org.wdiodemoapp
-                  } 2>&1 | tee logs/ios-simulator-warm-up.log
 
             - name: Run iOS lifecycle scenarios
               env:

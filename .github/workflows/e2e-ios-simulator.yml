@@ -24,8 +24,8 @@ permissions:
 jobs:
     ios-app:
         runs-on: macos-15
-        # Boot + warm-up can legitimately take a while on a cold runner; the
-        # individual steps still have tighter timeouts.
+        # Preparing a cold simulator can take a while; the individual steps
+        # still have tighter timeouts.
         timeout-minutes: 45
         env:
             DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -46,11 +46,20 @@ jobs:
                   curl --fail --silent --show-error --location \
                     https://github.com/webdriverio/native-demo-app/releases/download/v2.2.0/ios.simulator.wdio.native.app.v2.2.0.zip \
                     --output "$RUNNER_TEMP/wdio-ios.zip"
+                  echo "84c7efda441f7a8ed37bb1527bae357de8a44a16f878996d52bdfd9d58a8c66a  $RUNNER_TEMP/wdio-ios.zip" \
+                    | shasum -a 256 -c -
                   ditto -x -k "$RUNNER_TEMP/wdio-ios.zip" apps
                   test -d apps/wdiodemoapp.app
 
-            - name: Boot iOS simulator
-              run: bash scripts/boot-ios-ci-simulator.sh
+            - name: Prepare iOS simulator
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p logs
+                  SIMULATOR_UDID=$(python3 scripts/prepare-ios-simulator.py \
+                      --metadata logs/simulator.json)
+                  echo "IOS_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+                  python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('Typing environment:', d.get('typing', {}))"
 
             - name: Get Xcode build version
               id: xcode
@@ -76,54 +85,6 @@ jobs:
               with:
                   path: ${{ runner.temp }}/wda-derived-data
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
-
-            - name: Warm up iOS simulator
-              timeout-minutes: 15
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  mkdir -p logs
-                  exec > >(tee logs/ios-simulator-warm-up.log) 2>&1
-
-                  with_timeout() {
-                      local seconds=$1
-                      shift
-                      perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
-                  }
-
-                  restart_simulator() {
-                      echo 'Restarting the simulator after a stalled launch' >&2
-                      xcrun simctl shutdown "$IOS_UDID" >/dev/null 2>&1 || true
-                      sleep 5
-                      xcrun simctl bootstatus "$IOS_UDID" -b
-                      open -a Simulator --args -CurrentDeviceUDID "$IOS_UDID" >/dev/null 2>&1 || true
-                      sleep 10
-                  }
-
-                  open -a Simulator --args -CurrentDeviceUDID "$IOS_UDID" >/dev/null 2>&1 || true
-
-                  launched=false
-                  for attempt in 1 2; do
-                      echo "Installing and launching the demo app (attempt $attempt)"
-                      if ! with_timeout 180 xcrun simctl install "$IOS_UDID" apps/wdiodemoapp.app; then
-                          echo 'App installation stalled' >&2
-                          restart_simulator
-                          continue
-                      fi
-                      if with_timeout 300 xcrun simctl launch "$IOS_UDID" org.wdiodemoapp; then
-                          launched=true
-                          break
-                      fi
-                      restart_simulator
-                  done
-
-                  if [[ "$launched" != true ]]; then
-                      echo '::error::The demo app did not launch after retrying' >&2
-                      exit 1
-                  fi
-
-                  echo 'Terminating the demo app'
-                  with_timeout 60 xcrun simctl terminate "$IOS_UDID" org.wdiodemoapp >/dev/null 2>&1 || true
 
             - name: Run iOS app tests
               env:
