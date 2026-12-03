@@ -61,10 +61,12 @@ describe('WebdriverIO and Appium, when interacting with a biometric button,', ()
         await NativeAlert.waitForTextToContain('Success');
 
         if (driver.isIOS) {
-            // Wait for the SpringBoard Face ID / Touch ID overlay to disappear before dismissing the app alert
+            // Wait for the SpringBoard Face ID / Touch ID overlay to disappear before dismissing the app alert.
+            // Its dismissal is timing-dependent and outside the app's control, so do not fail if it lingers;
+            // the app's Success alert above is what the test asserts.
             await executeInHomeScreenContext(async () => {
                 const prompt = $('-ios predicate string:type == "XCUIElementTypeStaticText" AND (name == "Face ID" OR name BEGINSWITH "Touch ID")');
-                await prompt.waitForDisplayed({ reverse: true, timeout: 5000 });
+                await prompt.waitForDisplayed({ reverse: true, timeout: 5000 }).catch(() => undefined);
             });
         }
 

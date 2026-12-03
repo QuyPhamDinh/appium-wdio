@@ -51,8 +51,13 @@ export async function typeText(element: ChainablePromiseElement, text: string): 
 }
 
 /**
- * Type text into a masked/secure field on iOS one character at a time,
- * checking the reported value length after each character.
+ * Type text into a masked/secure field on iOS one character at a time.
+ *
+ * iOS 18 shows an "Automatic Strong Password" AutoFill cover view over
+ * `newPassword` fields. While it is active the field reports a single bullet
+ * via `getText()` no matter how many characters it contains, so the typed
+ * value cannot be verified by length. Type one character at a time to avoid
+ * dropped input and rely on the form submission to verify the result.
  */
 export async function typeSecureText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
@@ -66,26 +71,8 @@ export async function typeSecureText(element: ChainablePromiseElement, text: str
     }
 
     await element.click();
-    let expectedLength = 0;
     for (const character of text) {
         await element.addValue(character);
-        expectedLength += 1;
-        try {
-            await driver.waitUntil(
-                async () => (await element.getText()).length === expectedLength,
-                {
-                    timeout: 2000,
-                    interval: 50,
-                },
-            );
-        } catch (error) {
-            const actual = await element.getText();
-            throw new Error(
-                `Secure field: expected ${expectedLength} chars after ${JSON.stringify(character)}, ` +
-                `got ${JSON.stringify(actual)} (${actual.length}); ` +
-                `wait failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-        }
     }
 }
 

@@ -1,6 +1,14 @@
 import { DEFAULT_PIN, PACKAGE_NAME } from '../helpers/Constants.js';
 import { activateDemoApp } from '../helpers/Utils.js';
 
+/**
+ * Labels used by the different Android versions for the biometric settings row.
+ * Android 15 (API 35) uses "Fingerprint & Face Unlock", older versions use
+ * "Fingerprint", "Fingerprint Unlock" or "Face & Fingerprint".
+ */
+const FINGERPRINT_OPTION =
+    '^(?:(?:Face & )?Fingerprint(?: Unlock)?|Fingerprint & (?:Face|Iris)(?: Unlock)?)$';
+
 class AndroidSettings {
     private testPinSet = false;
 
@@ -152,7 +160,7 @@ class AndroidSettings {
             // Android 14 might have notifications that might block searching the right element, so we need to close them
             await this.closeSettingsScreenLockNotifications();
             await this.openDeviceUnlock();
-            await this.waitAndTap('^(Face & )?Fingerprint( Unlock)?$');
+            await this.waitAndTap(FINGERPRINT_OPTION);
         } else {
             await this.waitAndTap('.*Fingerprint.*');
         }
@@ -160,7 +168,13 @@ class AndroidSettings {
     }
 
     private async openDeviceUnlock() {
-        const fingerprintOption = await this.findAndroidElementByMatchingText('^(Face & )?Fingerprint( Unlock)?$');
+        const fingerprintOption = await this.findAndroidElementByMatchingText(FINGERPRINT_OPTION);
+        // On Android 15 the fingerprint row is already on the Security screen.
+        // "Device unlock" is only a section header there, so clicking it does
+        // nothing; check for the row first and only tap the header if needed.
+        if (await fingerprintOption.isDisplayed()) {
+            return;
+        }
         await driver.waitUntil(async () => {
             if (await fingerprintOption.isDisplayed()) {
                 return true;
