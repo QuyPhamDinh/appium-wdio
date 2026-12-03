@@ -121,22 +121,28 @@ jobs:
                   path: ${{ runner.temp }}/wda-derived-data
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
 
+            - name: Start WebDriverAgent
+              run: bash scripts/start-ios-ci-wda.sh
+
             - name: Run iOS lifecycle scenarios
+              shell: bash
               env:
                   IOS_APP_PREINSTALLED: 'true'
-              run: npm run ios.app.cucumber -- --spec tests/features/warm_resume.feature
+              run: |
+                  set -euo pipefail
+                  mkdir -p logs
+                  npm run ios.app.cucumber -- --spec tests/features/warm_resume.feature 2>&1 | tee logs/wdio-runner.log
+
+            - name: Stop WebDriverAgent
+              if: always()
+              run: |
+                  if [[ -f logs/wda.pid ]]; then
+                      kill "$(cat logs/wda.pid)" 2>/dev/null || true
+                  fi
 
             - name: Collect iOS simulator logs
               if: failure()
-              run: |
-                  simulator_logs="$HOME/Library/Logs/CoreSimulator"
-                  if [[ -d "$simulator_logs" ]]; then
-                      mkdir -p logs/core-simulator
-                      find "$simulator_logs" -maxdepth 1 -type f -name '*.log' -exec cp {} logs/core-simulator/ \;
-                      if [[ -n "${IOS_UDID:-}" && -d "$simulator_logs/$IOS_UDID" ]]; then
-                          cp -R "$simulator_logs/$IOS_UDID" logs/core-simulator/
-                      fi
-                  fi
+              run: bash scripts/collect-ios-ci-logs.sh
 
             - name: Upload iOS failure diagnostics
               if: failure()
