@@ -2,10 +2,21 @@ name: iOS App Tests (GitHub Simulator)
 
 on:
     workflow_dispatch:
+        inputs:
+            spec:
+                description: 'Optional spec file to run instead of the full suite'
+                required: false
+                default: ''
     push:
         branches:
             - main
     workflow_call:
+        inputs:
+            spec:
+                description: 'Optional spec file to run instead of the full suite'
+                required: false
+                type: string
+                default: ''
 
 permissions:
     contents: read
@@ -13,11 +24,14 @@ permissions:
 jobs:
     ios-app:
         runs-on: macos-15
-        timeout-minutes: 30
+        # Preparing a cold simulator can take a while; the individual steps
+        # still have tighter timeouts.
+        timeout-minutes: 45
         env:
             DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
             IOS_DEVICE_NAME: iPhone 16 Pro
             IOS_PLATFORM_VERSION: '18.5'
+            IOS_TEST_SPEC: ${{ inputs.spec }}
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v7
@@ -32,11 +46,20 @@ jobs:
                   curl --fail --silent --show-error --location \
                     https://github.com/webdriverio/native-demo-app/releases/download/v2.2.0/ios.simulator.wdio.native.app.v2.2.0.zip \
                     --output "$RUNNER_TEMP/wdio-ios.zip"
+                  echo "84c7efda441f7a8ed37bb1527bae357de8a44a16f878996d52bdfd9d58a8c66a  $RUNNER_TEMP/wdio-ios.zip" \
+                    | shasum -a 256 -c -
                   ditto -x -k "$RUNNER_TEMP/wdio-ios.zip" apps
                   test -d apps/wdiodemoapp.app
 
-            - name: Boot iOS simulator
-              run: bash scripts/boot-ios-ci-simulator.sh
+            - name: Prepare iOS simulator
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p logs
+                  SIMULATOR_UDID=$(python3 scripts/prepare-ios-simulator.py \
+                      --metadata logs/simulator.json)
+                  echo "IOS_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+                  python3 -c "import json; d = json.load(open('logs/simulator.json')); print('Simulator:', d['device'], d['runtime'], d['udid']); print('AutoFill:', d.get('autofill', {})); print('Typing environment:', d.get('typing', {}))"
 
             - name: Get Xcode build version
               id: xcode
@@ -63,24 +86,15 @@ jobs:
                   path: ${{ runner.temp }}/wda-derived-data
                   key: ${{ steps.wda-cache.outputs.cache-primary-key }}
 
-            - name: Warm up iOS simulator
-              timeout-minutes: 8
-              shell: bash
-              run: |
-                  mkdir -p logs
-                  {
-                      echo 'Installing the demo app'
-                      time xcrun simctl install "$IOS_UDID" apps/wdiodemoapp.app
-                      echo 'Launching the demo app'
-                      time xcrun simctl launch "$IOS_UDID" org.wdiodemoapp
-                      echo 'Terminating the demo app'
-                      time xcrun simctl terminate "$IOS_UDID" org.wdiodemoapp
-                  } 2>&1 | tee logs/ios-simulator-warm-up.log
-
             - name: Run iOS app tests
               env:
                   IOS_APP_PREINSTALLED: 'true'
-              run: npm run ios.app
+              run: |
+                  if [[ -n "$IOS_TEST_SPEC" ]]; then
+                      npm run ios.app -- --spec "$IOS_TEST_SPEC"
+                  else
+                      npm run ios.app
+                  fi
 
             - name: Upload iOS test reports and logs
               if: always()

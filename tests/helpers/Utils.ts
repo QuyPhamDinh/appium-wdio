@@ -25,6 +25,34 @@ export async function dismissKeyboardIfShown(
     await fallbackTarget.click();
 }
 
+/**
+ * Dismiss the Android "app isn't responding" dialog if one is shown.
+ *
+ * GitHub Actions emulators occasionally raise an ANR for the Pixel Launcher
+ * while the demo app is starting. The dialog belongs to the `android` package
+ * and steals focus from the app under test, so dismiss it and let the caller
+ * retry whatever it was waiting for.
+ *
+ * @returns `true` when a dialog was dismissed
+ */
+export async function dismissAndroidAnrDialog(): Promise<boolean> {
+    if (!driver.isAndroid) {
+        return false;
+    }
+
+    const waitButton = $('android=new UiSelector().resourceId("android:id/aerr_wait")');
+    if (!(await waitButton.isDisplayed().catch(() => false))) {
+        return false;
+    }
+
+    try {
+        await waitButton.click();
+    } catch {
+        return false;
+    }
+    return true;
+}
+
 export async function typeText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
         await element.setValue(text);
@@ -50,9 +78,46 @@ export async function typeText(element: ChainablePromiseElement, text: string): 
     }
 }
 
+async function dismissIosStrongPasswordPrompt(): Promise<void> {
+    const chooseOwnButton = $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND (name == "Choose My Own Password" OR label == "Choose My Own Password")',
+    );
+    if (await chooseOwnButton.isDisplayed().catch(() => false)) {
+        await chooseOwnButton.click().catch(() => undefined);
+        return;
+    }
+
+    const otherOptionsButton = $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND (name CONTAINS "Other Options" OR label CONTAINS "Other Options" OR name == "Other Passwords" OR label == "Other Passwords")',
+    );
+    if (await otherOptionsButton.isDisplayed().catch(() => false)) {
+        await otherOptionsButton.click().catch(() => undefined);
+        await chooseOwnButton.waitForDisplayed({ timeout: 2000 }).catch(() => undefined);
+        if (await chooseOwnButton.isDisplayed().catch(() => false)) {
+            await chooseOwnButton.click().catch(() => undefined);
+        }
+    }
+}
+
+async function isIosStrongPasswordCoverActive(element: ChainablePromiseElement): Promise<boolean> {
+    const coverText = $(
+        '-ios predicate string:value CONTAINS "Automatic Strong Password" OR label CONTAINS "Automatic Strong Password" OR name CONTAINS "Automatic Strong Password"',
+    );
+    if (await coverText.isDisplayed().catch(() => false)) {
+        return true;
+    }
+
+    const value = await element.getAttribute('value').catch(() => '');
+    return typeof value === 'string' && /Automatic Strong Password/i.test(value);
+}
+
 /**
- * Type text into a masked/secure field on iOS one character at a time,
- * verifying the masked bullet count after each character to prevent dropped keys.
+ * Type text into a masked/secure field.
+ *
+ * iOS 18 shows an "Automatic Strong Password" AutoFill cover view over
+ * `newPassword` fields when Password AutoFill is active. Dismiss any strong
+ * password prompt before typing and retry once if the cover view still
+ * intercepts input.
  */
 export async function typeSecureText(element: ChainablePromiseElement, text: string): Promise<void> {
     if (!driver.isIOS) {
@@ -60,24 +125,20 @@ export async function typeSecureText(element: ChainablePromiseElement, text: str
         return;
     }
 
-    await element.clearValue();
     if (text === '') {
+        await element.clearValue();
         return;
     }
 
-    await element.click();
-    let expectedLength = 0;
-    for (const character of text) {
-        await element.addValue(character);
-        expectedLength += 1;
-        await driver.waitUntil(
-            async () => (await element.getText()).replace(/[^•]/g, '').length === expectedLength,
-            {
-                timeout: 2000,
-                interval: 50,
-                timeoutMsg: `Secure field bullet count did not reach ${expectedLength} after typing a character`,
-            },
-        );
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await element.click();
+        await dismissIosStrongPasswordPrompt();
+        await element.setValue(text);
+        if (!(await isIosStrongPasswordCoverActive(element))) {
+            return;
+        }
+        await dismissIosStrongPasswordPrompt();
+        await element.clearValue().catch(() => undefined);
     }
 }
 

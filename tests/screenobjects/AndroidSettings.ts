@@ -1,5 +1,13 @@
 import { DEFAULT_PIN, PACKAGE_NAME } from '../helpers/Constants.js';
-import { activateDemoApp } from '../helpers/Utils.js';
+import { activateDemoApp, dismissAndroidAnrDialog } from '../helpers/Utils.js';
+
+/**
+ * Labels used by the different Android versions for the biometric settings row.
+ * Android 15 (API 35) uses "Fingerprint & Face Unlock", older versions use
+ * "Fingerprint", "Fingerprint Unlock" or "Face & Fingerprint".
+ */
+const FINGERPRINT_OPTION =
+    '^(?:(?:Face & )?Fingerprint(?: Unlock)?|Fingerprint & (?:Face|Iris)(?: Unlock)?)$';
 
 class AndroidSettings {
     private testPinSet = false;
@@ -107,7 +115,18 @@ class AndroidSettings {
      * Wait on an element
      */
     async waitForMatchingElement(string: string) {
-        await (await this.findAndroidElementByMatchingText(string)).waitForDisplayed({ timeout: 10*1000 });
+        const element = await this.findAndroidElementByMatchingText(string);
+
+        try {
+            await element.waitForDisplayed({ timeout: 10*1000 });
+        } catch (error) {
+            // A launcher ANR dialog can appear while Settings is opening and
+            // steal focus. Dismiss it once and retry the wait.
+            if (!(await dismissAndroidAnrDialog())) {
+                throw error;
+            }
+            await element.waitForDisplayed({ timeout: 10*1000 });
+        }
     }
     /**
      * Wait and click on an element
@@ -144,6 +163,8 @@ class AndroidSettings {
         }
         this.testPinSet = true;
         await driver.execute('mobile: shell', { command: 'am', args: ['start', '-W', '-a', 'android.settings.SECURITY_SETTINGS'] });
+        // The emulator launcher occasionally ANRs while Settings comes up.
+        await dismissAndroidAnrDialog();
         // As of Android 14 there is a new flow to enable finger print
         if (this.platformVersion >= 14) {
             // There might be two Device unlock options, the first is the notification, the second is the actual setting
@@ -152,7 +173,7 @@ class AndroidSettings {
             // Android 14 might have notifications that might block searching the right element, so we need to close them
             await this.closeSettingsScreenLockNotifications();
             await this.openDeviceUnlock();
-            await this.waitAndTap('^(Face & )?Fingerprint( Unlock)?$');
+            await this.waitAndTap(FINGERPRINT_OPTION);
         } else {
             await this.waitAndTap('.*Fingerprint.*');
         }
@@ -160,8 +181,17 @@ class AndroidSettings {
     }
 
     private async openDeviceUnlock() {
-        const fingerprintOption = await this.findAndroidElementByMatchingText('^(Face & )?Fingerprint( Unlock)?$');
+        await dismissAndroidAnrDialog();
+        const fingerprintOption = await this.findAndroidElementByMatchingText(FINGERPRINT_OPTION);
+        // On Android 15 the fingerprint row is already on the Security screen.
+        // "Device unlock" is only a section header there, so clicking it does
+        // nothing; check for the row first and only tap the header if needed.
+        if (await fingerprintOption.isDisplayed()) {
+            return;
+        }
         await driver.waitUntil(async () => {
+            // Keep clearing ANR dialogs that steal focus during the transition.
+            await dismissAndroidAnrDialog();
             if (await fingerprintOption.isDisplayed()) {
                 return true;
             }

@@ -1,3 +1,5 @@
+import { dismissAndroidAnrDialog } from '../../helpers/Utils.js';
+
 export default class TabBar {
     static async openHome () {
         await $('~Home').click();
@@ -24,8 +26,20 @@ export default class TabBar {
     }
 
     static async waitForTabBarShown ():Promise<boolean|void> {
-        return $('~Home').waitForDisplayed({
-            timeout: 20000,
-        });
+        const homeTab = $('~Home');
+        try {
+            return await homeTab.waitForDisplayed({
+                timeout: 20000,
+            });
+        } catch (error) {
+            // A launcher ANR dialog steals focus from the demo app. It is not
+            // caused by the app under test, so dismiss it and try again.
+            if (!(await dismissAndroidAnrDialog())) {
+                throw error;
+            }
+            return await homeTab.waitForDisplayed({
+                timeout: 20000,
+            });
+        }
     }
 }

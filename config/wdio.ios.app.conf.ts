@@ -4,6 +4,14 @@ import { join } from 'node:path';
 import type { Services } from '@wdio/types';
 import { config as baseConfig } from './wdio.shared.local.appium.conf.js';
 
+declare global {
+    namespace WebdriverIO {
+        interface Capabilities {
+            'appium:autoFillPasswords'?: boolean;
+        }
+    }
+}
+
 const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
 const isAppPreinstalled = isGitHubActions && process.env.IOS_APP_PREINSTALLED === 'true';
 const simulatorUdid = process.env.IOS_UDID;
@@ -74,6 +82,7 @@ export const config: WebdriverIO.Config = {
                 'appium:noReset': true,
                 'appium:shouldTerminateApp': true,
             }),
+            'appium:autoFillPasswords': false,
             ...(isGitHubActions && {
                 'appium:isHeadless': true,
                 'appium:wdaLaunchTimeout': 180000,
