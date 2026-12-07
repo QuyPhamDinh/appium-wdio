@@ -1,27 +1,27 @@
 import type { RectReturn } from '@wdio/protocols';
-import { byTestId } from '../../helpers/Utils.js';
+import { byResourceId, byTestId, selectPlatform } from '../../helpers/Utils.js';
 
 class Carousel {
     get carousel() {
-        return $(byTestId('Carousel'));
+        return $(selectPlatform({ ios: byTestId('Carousel'), android: byResourceId('Carousel') }));
     }
     get openSourceCard() {
-        return $(byTestId('__CAROUSEL_ITEM_0__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_0__'), android: byResourceId('__CAROUSEL_ITEM_0__') }));
     }
     get communityCard() {
-        return $(byTestId('__CAROUSEL_ITEM_1__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_1__'), android: byResourceId('__CAROUSEL_ITEM_1__') }));
     }
     get jsFoundationCard() {
-        return $(byTestId('__CAROUSEL_ITEM_2__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_2__'), android: byResourceId('__CAROUSEL_ITEM_2__') }));
     }
     get supportVideosCard() {
-        return $(byTestId('__CAROUSEL_ITEM_3__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_3__'), android: byResourceId('__CAROUSEL_ITEM_3__') }));
     }
     get extendableCard() {
-        return $(byTestId('__CAROUSEL_ITEM_4__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_4__'), android: byResourceId('__CAROUSEL_ITEM_4__') }));
     }
     get compatibleCard() {
-        return $(byTestId('__CAROUSEL_ITEM_5__'));
+        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_5__'), android: byResourceId('__CAROUSEL_ITEM_5__') }));
     }
 
     /**
