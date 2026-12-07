@@ -2,7 +2,7 @@ import AppScreen from './AppScreen.js';
 import { byTestId, dismissKeyboardIfShown, selectPlatform, typeSecureText, typeText } from '../helpers/Utils.js';
 
 const SELECTORS = {
-    SCREEN: '~Login-screen',
+    SCREEN: byTestId('Login-screen'),
 };
 
 class LoginScreen extends AppScreen {
