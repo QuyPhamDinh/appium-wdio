@@ -15,7 +15,9 @@ if [[ -f "$simulator_pin" ]]; then
         }
         process.stdout.write(`${pin.device}\t${pin.runtime.replace(/^iOS /, "")}`);
     ' "$simulator_pin")
-    IFS=$'\t' read -r pin_device pin_version <<< "$pin_values"
+    if [[ -n "$pin_values" ]]; then
+        IFS=$'\t' read -r pin_device pin_version <<< "$pin_values"
+    fi
 fi
 
 IOS_DEVICE_NAME="${IOS_DEVICE_NAME:-${pin_device:-iPhone 16 Pro}}"
