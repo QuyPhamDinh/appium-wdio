@@ -95,8 +95,8 @@ export interface CreateMobileConfigOptions {
 
 function envFirst(...names: string[]): string | undefined {
     for (const name of names) {
-        const value = process.env[name];
-        if (value !== undefined && value !== '') {
+        const value = process.env[name]?.trim();
+        if (value) {
             return value;
         }
     }
@@ -160,15 +160,16 @@ export function resolveSuiteName(
     value: string | undefined,
     fallback: SuiteName,
 ): SuiteName {
-    if (!value) {
+    const trimmed = value?.trim();
+    if (!trimmed) {
         return fallback;
     }
-    if (!SUITE_NAMES.includes(value as SuiteName)) {
+    if (!SUITE_NAMES.includes(trimmed as SuiteName)) {
         throw new Error(
             `Unsupported WDIO_SUITE "${value}". Expected one of: ${SUITE_NAMES.join(', ')}.`,
         );
     }
-    return value as SuiteName;
+    return trimmed as SuiteName;
 }
 
 function resolveDeviceName(
@@ -244,12 +245,12 @@ function resolvePlatformVersion(
 }
 
 function resolveAppPath(target: Target, platform: Platform): string | undefined {
+    const override = envFirst('APP');
     if (target === 'remote') {
         // A remote server cannot read the local ./apps directory.
-        return process.env.APP;
+        return override;
     }
 
-    const override = process.env.APP;
     if (override) {
         return override;
     }
@@ -634,7 +635,7 @@ export function createMobileConfig(
     if (
         target === 'remote'
         && type === 'app'
-        && !process.env.APP
+        && !envFirst('APP')
         && !hasRemoteAppTarget(remoteCapabilities)
     ) {
         throw new Error(
