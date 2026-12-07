@@ -1,5 +1,5 @@
 import AppScreen from './AppScreen.js';
-import { typeText } from '../helpers/Utils.js';
+import { byTestId, isSwitchActive as readSwitchActive, selectPlatform, typeText } from '../helpers/Utils.js';
 
 const SELECTORS = {
     SCREEN: '~Forms-screen',
@@ -10,15 +10,15 @@ class FormsScreen extends AppScreen {
         super(SELECTORS.SCREEN);
     }
 
-    get screen () {return $(SELECTORS.SCREEN);}
-    get input () {return $('~text-input');}
-    get inputTextResult () {return $('~input-text-result');}
-    get switch () {return $('~switch');}
-    get switchText () {return $('~switch-text');}
-    get dropDown() { return $('~Dropdown'); }
-    get dropDownChevron() { return $('~dropdown-chevron'); }
-    get activeButton () {return $('~button-Active');}
-    get inActiveButton () {return $('~button-Inactive');}
+    get screen () {return $(byTestId('Forms-screen'));}
+    get input () {return $(byTestId('text-input'));}
+    get inputTextResult () {return $(byTestId('input-text-result'));}
+    get switch () {return $(byTestId('switch'));}
+    get switchText () {return $(byTestId('switch-text'));}
+    get dropDown() { return $(byTestId('Dropdown')); }
+    get dropDownChevron() { return $(byTestId('dropdown-chevron')); }
+    get activeButton () {return $(byTestId('button-Active'));}
+    get inActiveButton () {return $(byTestId('button-Inactive'));}
 
     async typeInput(text: string): Promise<void> {
         const input = this.input;
@@ -41,14 +41,19 @@ class FormsScreen extends AppScreen {
     }
 
     async isInputEmpty(): Promise<boolean> {
-        if (driver.isAndroid) {
-            const text = await this.input.getAttribute('text');
-            const hint = await this.input.getAttribute('hint');
-            return text === '' || text === hint;
-        }
-
-        const text = await this.input.getText();
-        return text === '' || text === 'Type something';
+        const readEmpty = selectPlatform({
+            android: async () => {
+                const text = await this.input.getAttribute('text');
+                const hint = await this.input.getAttribute('hint');
+                return text === '' || text === hint;
+            },
+            ios: async () => {
+                const text = await this.input.getText();
+                const placeholder = await this.input.getAttribute('placeholder');
+                return text === '' || text === placeholder;
+            },
+        });
+        return readEmpty();
     }
 
     async tapOnInputTextResult(){
@@ -92,7 +97,7 @@ class FormsScreen extends AppScreen {
      * For Android the switch is `"true"|"false"`, for iOS '1|0'
      */
     async isSwitchActive ():Promise<boolean> {
-        return driver.isAndroid ? (await this.switch.getAttribute('checked')) === 'true' : (await this.switch.getText()) === '1';
+        return readSwitchActive(this.switch);
     }
 
     async expectSwitchActive (expected: boolean): Promise<void> {
@@ -105,9 +110,10 @@ class FormsScreen extends AppScreen {
     }
 
     get dropDownValue () {
-        const selector = driver.isAndroid
-            ? '//*[@content-desc="Dropdown"]//android.widget.EditText'
-            : '-ios class chain:**/*[`name == "Dropdown"`]/**/*[`name == "text_input"`]';
+        const selector = selectPlatform({
+            android: '//*[@content-desc="Dropdown"]//android.widget.EditText',
+            ios: '-ios class chain:**/*[`name == "Dropdown"`]/**/*[`name == "text_input"`]',
+        });
 
         return $(selector);
     }

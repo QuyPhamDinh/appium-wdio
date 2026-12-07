@@ -5,6 +5,25 @@ export type DeepLinkOptions = {
     appId?: string;
 };
 
+/** Build a test-id selector using the locator syntax supported by each driver. */
+export function byTestId(id: string): string {
+    return driver.isIOS ? `~${id}` : `//*[@resource-id="${id}"]`;
+}
+
+/** Keep platform selection at the helper boundary for shared workflows. */
+export function selectPlatform<T>(options: { ios: T; android: T }): T {
+    return driver.isAndroid ? options.android : options.ios;
+}
+
+/** Read the active state of a native switch across Appium drivers. */
+export async function isSwitchActive(element: ChainablePromiseElement): Promise<boolean> {
+    const readState = selectPlatform({
+        android: async () => (await element.getAttribute('checked')) === 'true',
+        ios: async () => (await element.getText()) === '1',
+    });
+    return readState();
+}
+
 /**
  * Dismiss the mobile keyboard if visible by tapping outside it.
  * Avoids `driver.hideKeyboard()`, which can fail on iOS with XCTest Code=1.
@@ -267,6 +286,13 @@ export async function relaunchApp(identifier:string) {
     await driver.execute(terminateCommand, appIdentifier);
     await driver.execute(launchCommand, appIdentifier);
 
+}
+
+/** Terminate an app using the identifier key expected by the current driver. */
+export async function terminateApp(identifier: string): Promise<void> {
+    await driver.execute('mobile: terminateApp', {
+        [driver.isAndroid ? 'appId' : 'bundleId']: identifier,
+    });
 }
 
 /**

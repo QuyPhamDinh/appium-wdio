@@ -1,32 +1,27 @@
 import type { RectReturn } from '@wdio/protocols';
+import { byTestId } from '../../helpers/Utils.js';
 
 class Carousel {
     get carousel() {
-        return $(this.locatorStrategy('Carousel'));
+        return $(byTestId('Carousel'));
     }
     get openSourceCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_0__'));
+        return $(byTestId('__CAROUSEL_ITEM_0__'));
     }
     get communityCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_1__'));
+        return $(byTestId('__CAROUSEL_ITEM_1__'));
     }
     get jsFoundationCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_2__'));
+        return $(byTestId('__CAROUSEL_ITEM_2__'));
     }
     get supportVideosCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_3__'));
+        return $(byTestId('__CAROUSEL_ITEM_3__'));
     }
     get extendableCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_4__'));
+        return $(byTestId('__CAROUSEL_ITEM_4__'));
     }
     get compatibleCard() {
-        return $(this.locatorStrategy('__CAROUSEL_ITEM_5__'));
-    }
-
-    private locatorStrategy(selector: string): string {
-        return driver.isIOS
-            ? `~${selector}`
-            : `//*[@resource-id="${selector}"]`;
+        return $(byTestId('__CAROUSEL_ITEM_5__'));
     }
 
     /**
