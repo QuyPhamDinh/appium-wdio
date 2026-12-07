@@ -2,7 +2,7 @@ import AppScreen from './AppScreen.js';
 import { byTestId, isSwitchActive as readSwitchActive, selectPlatform, typeText } from '../helpers/Utils.js';
 
 const SELECTORS = {
-    SCREEN: '~Forms-screen',
+    SCREEN: byTestId('Forms-screen'),
 };
 
 class FormsScreen extends AppScreen {
@@ -10,7 +10,7 @@ class FormsScreen extends AppScreen {
         super(SELECTORS.SCREEN);
     }
 
-    get screen () {return $(byTestId('Forms-screen'));}
+    get screen () {return $(SELECTORS.SCREEN);}
     get input () {return $(byTestId('text-input'));}
     get inputTextResult () {return $(byTestId('input-text-result'));}
     get switch () {return $(byTestId('switch'));}
@@ -49,7 +49,7 @@ class FormsScreen extends AppScreen {
             },
             ios: async () => {
                 const text = await this.input.getText();
-                const placeholder = await this.input.getAttribute('placeholder');
+                const placeholder = await this.input.getAttribute('placeholderValue');
                 return text === '' || text === placeholder;
             },
         });
@@ -77,11 +77,11 @@ class FormsScreen extends AppScreen {
     async tapOnDropDown() {
         // The tap action on the complete dropdown doesn't work on iOS, we need to
         // tap on the chevron to open it
-        if (driver.isIOS) {
-            return await this.dropDownChevron.click();
-        }
-
-        return await this.dropDown.click();
+        const tap = selectPlatform({
+            ios: () => this.dropDownChevron.click(),
+            android: () => this.dropDown.click(),
+        });
+        await tap();
     }
 
     async tapOnActiveButton(){
@@ -101,12 +101,10 @@ class FormsScreen extends AppScreen {
     }
 
     async expectSwitchActive (expected: boolean): Promise<void> {
-        if (driver.isAndroid) {
-            await expect(this.switch).toHaveAttribute('checked', String(expected));
-            return;
-        }
-
-        await expect(this.switch).toHaveText(expected ? '1' : '0');
+        await driver.waitUntil(async () => await this.isSwitchActive() === expected, {
+            timeout: 5000,
+            timeoutMsg: `Expected Forms switch to be ${expected ? 'active' : 'inactive'}`,
+        });
     }
 
     get dropDownValue () {

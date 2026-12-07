@@ -3,25 +3,29 @@ import { byResourceId, byTestId, selectPlatform } from '../../helpers/Utils.js';
 
 class Carousel {
     get carousel() {
-        return $(selectPlatform({ ios: byTestId('Carousel'), android: byResourceId('Carousel') }));
+        return this.element('Carousel');
     }
     get openSourceCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_0__'), android: byResourceId('__CAROUSEL_ITEM_0__') }));
+        return this.element('__CAROUSEL_ITEM_0__');
     }
     get communityCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_1__'), android: byResourceId('__CAROUSEL_ITEM_1__') }));
+        return this.element('__CAROUSEL_ITEM_1__');
     }
     get jsFoundationCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_2__'), android: byResourceId('__CAROUSEL_ITEM_2__') }));
+        return this.element('__CAROUSEL_ITEM_2__');
     }
     get supportVideosCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_3__'), android: byResourceId('__CAROUSEL_ITEM_3__') }));
+        return this.element('__CAROUSEL_ITEM_3__');
     }
     get extendableCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_4__'), android: byResourceId('__CAROUSEL_ITEM_4__') }));
+        return this.element('__CAROUSEL_ITEM_4__');
     }
     get compatibleCard() {
-        return $(selectPlatform({ ios: byTestId('__CAROUSEL_ITEM_5__'), android: byResourceId('__CAROUSEL_ITEM_5__') }));
+        return this.element('__CAROUSEL_ITEM_5__');
+    }
+
+    private element(id: string) {
+        return $(selectPlatform({ ios: byTestId(id), android: byResourceId(id) }));
     }
 
     /**

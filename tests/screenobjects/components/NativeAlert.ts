@@ -2,11 +2,21 @@ import { APP_CONFIG } from '../../helpers/AppConfig.js';
 
 const ALERT_TIMEOUT = process.env.GITHUB_ACTIONS === 'true' ? 20000 : 11000;
 
+function xpathLiteral(value: string): string {
+    if (!value.includes("'")) {
+        return `'${value}'`;
+    }
+    if (!value.includes('"')) {
+        return `"${value}"`;
+    }
+
+    return `concat(${value.split("'").map((part) => `'${part}'`).join(', "\'", ')})`;
+}
+
 const SELECTORS = {
     ANDROID: {
         ALERT_TITLE: `*//android.widget.TextView[@resource-id="${APP_CONFIG.androidPackage}:id/alert_title" or @resource-id="android:id/alertTitle"]`,
         ALERT_MESSAGE: '*//android.widget.TextView[@resource-id="android:id/message"]',
-        ALERT_BUTTON: '*//android.widget.Button[@text="{BUTTON_TEXT}"]',
     },
     IOS: {
         ALERT: '-ios predicate string:type == \'XCUIElementTypeAlert\'',
@@ -66,7 +76,8 @@ class NativeAlert {
             return;
         }
 
-        const buttonSelector = SELECTORS.ANDROID.ALERT_BUTTON.replace(/{BUTTON_TEXT}/, selector);
+        const normalizedText = xpathLiteral(selector.toUpperCase());
+        const buttonSelector = `*//android.widget.Button[translate(@text, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')=${normalizedText}]`;
         await $(buttonSelector).click();
     }
 

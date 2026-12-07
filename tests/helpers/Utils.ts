@@ -47,6 +47,10 @@ export async function dismissKeyboardIfShown(
         await fallbackTarget.waitForDisplayed();
     }
     await fallbackTarget.click();
+    await driver.waitUntil(async () => !(await driver.isKeyboardShown()), {
+        timeout: 2000,
+        interval: 100,
+    }).catch(() => undefined);
 }
 
 /**
@@ -284,12 +288,8 @@ export async function openDeepLinkUrl(url:string, options: DeepLinkOptions = {})
  * relaunch the app by closing it and starting it again
  */
 export async function relaunchApp(identifier:string) {
-    const appIdentifier = { [driver.isAndroid ? 'appId' : 'bundleId']: identifier };
-    const terminateCommand = 'mobile: terminateApp';
-    const launchCommand = `mobile: ${driver.isAndroid ? 'activateApp' : 'launchApp'}`;
-
-    await driver.execute(terminateCommand, appIdentifier);
-    await driver.execute(launchCommand, appIdentifier);
+    await terminateApp(identifier);
+    await activateDemoApp(identifier);
 
 }
 
