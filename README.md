@@ -63,7 +63,7 @@ npm install
 The local Android app configs default to `Pixel 10` on Android `17.0` with UDID `emulator-5554`. Use `adb devices` to find your emulator's UDID and override the defaults as needed:
 
 ```sh
-ANDROID_DEVICE_NAME="Pixel 8" ANDROID_PLATFORM_VERSION="15.0" ANDROID_UDID="emulator-5556" npm run android.app
+DEVICE_NAME="Pixel 8" PLATFORM_VERSION="15.0" ANDROID_UDID="emulator-5556" npm run android.app
 ```
 
 To automatically start the Android emulator if it is not already running, wait until it finishes booting, and run the Android app tests, use [the Android runner script](./scripts/run-android-app.sh):
@@ -87,7 +87,7 @@ npm run ios.app
 The default simulator is `iPhone 16 Pro` on iOS `18.2`. Override them when needed:
 
 ```sh
-IOS_DEVICE_NAME="iPhone 16" IOS_PLATFORM_VERSION="26.0" npm run ios.app
+DEVICE_NAME="iPhone 16" PLATFORM_VERSION="26.0" npm run ios.app
 ```
 
 To automatically boot the iOS simulator if it is not already started and run the iOS app tests, use [the iOS runner script](./scripts/run-ios-app.sh):
@@ -134,13 +134,29 @@ Choose one of the following options:
 
 ## Configuration files
 
-This boilerplate uses a specific config for iOS and Android, see [configs](./config). The configs are based on a shared config
-[`wdio.shared.conf.ts`](./config/wdio.shared.conf.ts).
-This shared config holds **all the defaults** so the iOS and Android configs only need to hold the capabilities and specs that are needed for running on iOS and or Android (app or browser).
+The configuration is split into three layers:
 
-Please check the [`wdio.shared.conf.ts`](./config/wdio.shared.conf.ts)-file for the minimal configuration options. Notes are added for why a different value has been selected in comparison to the default values WebdriverIO provides.
+- [`suites.ts`](./config/suites.ts) defines the named spec suites (`app`, `app-ci`, `biometrics`, `browser`, `cucumber`) and the platform-specific exclusions.
+- [`providers.ts`](./config/providers.ts) resolves the target (`local`, `saucelabs`, `remote`), builds capabilities, and wires the matching service (local Appium or Sauce Labs).
+- [`wdio.shared.conf.ts`](./config/wdio.shared.conf.ts) holds the shared runner defaults, reporters, and failure screenshots.
 
-Since we do not have Appium installed as part of this package we are going to use the globally installed version of Appium. This is configured in [`wdio.shared.local.appium.conf.ts`](./config/wdio.shared.local.appium.conf.ts).
+The entry points are [`wdio.app.conf.ts`](./config/wdio.app.conf.ts), [`wdio.mobile.browser.conf.ts`](./config/wdio.mobile.browser.conf.ts), and [`wdio.cucumber.conf.ts`](./config/wdio.cucumber.conf.ts). The existing `android.*` and `ios.*` npm scripts select the right target, platform, and suite, so no additional config file is needed per device cloud.
+
+The normalized environment contract is:
+
+| Variable | Values | Purpose |
+| --- | --- | --- |
+| `WDIO_TARGET` | `local`, `saucelabs`, `remote` | Who owns the device |
+| `PLATFORM` | `android`, `ios` | Device platform |
+| `DEVICE_NAME` | any device name | Emulator, simulator, or real device |
+| `PLATFORM_VERSION` | any OS version | Android or iOS version |
+| `APP` | path, storage id, or URL | Application under test |
+| `IS_REAL_DEVICE` | `true`, `false` | Selects real-device capabilities and exclusions |
+| `BUILD_NAME` | any string | Cloud dashboard build name |
+
+The older `ANDROID_DEVICE_NAME`, `ANDROID_PLATFORM_VERSION`, `ANDROID_UDID`, `IOS_DEVICE_NAME`, `IOS_PLATFORM_VERSION`, and `IOS_UDID` variables are still read for backwards compatibility.
+
+Since we do not have Appium installed as part of this package we are going to use the globally installed version of Appium. This is configured in [`providers.ts`](./config/providers.ts).
 
 ## 🔥 NEW 🔥 Using Appium Inspector in your browser
 
@@ -402,9 +418,9 @@ npm run ios.app -- --spec=tests/specs/app.webview.xpath.spec.ts
 
 ## Automating Chrome or Safari
 
-Mobile web automation is almost the same as writing tests for desktop browsers. The only difference can be found in the configuration that needs to be used. Click [here](config/wdio.ios.browser.conf.ts) to find the config for iOS Safari and [here](config/wdio.android.browser.conf.ts) for Android Chrome.
+Mobile web automation is almost the same as writing tests for desktop browsers. The only difference can be found in the configuration that needs to be used. Click [here](./config/wdio.mobile.browser.conf.ts) to find the config for mobile Safari/Chrome.
 For Android be sure that the latest version of Chrome is installed, see also
-[here](./docs/FAQ.md#i-get-the-error-no-chromedriver-found-that-can-automate-chrome-). Our [`wdio.shared.local.appium.conf.ts`](./config/wdio.shared.local.appium.conf.ts) uses the `relaxedSecurity: true` argument from Appium which will allow Appium to automatically download the latest ChromeDriver.
+[here](./docs/FAQ.md#i-get-the-error-no-chromedriver-found-that-can-automate-chrome-). Our [`providers.ts`](./config/providers.ts) uses the `relaxedSecurity: true` argument from Appium which will allow Appium to automatically download the latest ChromeDriver.
 
 For this boilerplate, the test cases from the Jasmine boilerplate, created by [Christian Bromann](https://github.com/christian-bromann), are used.
 
@@ -449,7 +465,7 @@ When you've done that you will see a lot of successful logs in your terminal.
 > ![NOTE]
 > Due to the lack of signing iOS apps, this boilerplate doesn't support Real Devices.  Only Android Real Devices are supported. If you want to use iOS Real Devices then you need to provide your own app that has been signed properly.
 
-Please check the [Android Real Devices](./config/wdio.android.app.conf.ts)-config to see the setup for Android real devices.
+Please check [`providers.ts`](./config/providers.ts) to see how `IS_REAL_DEVICE=true` selects the real-device capabilities. The same provider also excludes specs that only work on emulators/simulators.
 
 You can use the following scripts, see the [`package.json`](./package.json), to execute the tests in the cloud:
 
@@ -463,10 +479,7 @@ npm run android.sauce.rdc.app.us
 
 #### Run app tests on the Sauce Labs Emulators and Simulators
 
-Please check the following configs to verify the configurations:
-
-- [Android Emulators](./config/saucelabs/wdio.android.emulators.app.conf.ts)
-- [iOS Simulators](./config/saucelabs/wdio.ios.simulators.app.conf.ts)
+Please check [`providers.ts`](./config/providers.ts) to verify the configurations. The Sauce Labs provider selects emulator/simulator capabilities when `IS_REAL_DEVICE` is `false`.
 
 The following scripts can be used, see the [`package.json`](./package.json), to execute the tests in the cloud:
 
@@ -484,76 +497,36 @@ npm run android.sauce.rdc.app.us
 
 # For iOS
 # On EU DC
-npm run ios.sauce.simulator.app.eu
+npm run ios.sauce.simulators.app.eu
 # On US DC
-npm run ios.sauce.simulator.app.us
+npm run ios.sauce.simulators.app.us
 ```
 
-### BrowserStack
+### Remote Appium
 
-This boilerplate provides a setup for testing with BrowserStack. Please check the [BrowserStack](./config/browserstack) folder to see the setup for iOS and Android.
+Use `WDIO_TARGET=remote` to run against any Appium server that is not managed locally. The provider reads the standard connection variables:
 
-Make sure you install the latest version of the `@wdio/browserstack-service` with:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APPIUM_HOST` | `localhost` | Appium server host |
+| `APPIUM_PORT` | `4723` | Appium server port |
+| `APPIUM_PATH` | `/` | WebDriver base path |
+| `APPIUM_PROTOCOL` | `http` | `http` or `https` |
+| `APPIUM_USER` | unset | Basic-auth user |
+| `APPIUM_KEY` | unset | Basic-auth key |
 
-```shell
-npm install --save-dev @wdio/browserstack-service
-```
-
-There are 2 scripts that can be used. See the [`package.json`](./package.json) to execute the tests in the cloud:
+Set `APP` to the app path or download URL expected by the remote server, then use one of the remote scripts:
 
 ```sh
-# For iOS
-$ npm run ios.browserstack.app
+APPIUM_HOST=appium.example.com APP=storage:filename=my-app.apk \
+  npm run android.remote.app
 
-# For Android
-$ npm run android.browserstack.app
-```
+APPIUM_HOST=appium.example.com APP=https://example.com/my-app.zip \
+  npm run ios.remote.app
 
-### TestingBot
-
-This boilerplate provides a setup for testing with TestingBot. Please check the [TestingBot](./config/testingbot)-folder to see the setup for Android.
-
-Make sure you install the latest version of the `@wdio/testingbot-service` with
-
-```shell
-npm install --save-dev @wdio/testingbot-service
-```
-
-You can use the script from [`package.json`](./package.json), to execute the tests in the TestingBot cloud:
-
-```sh
-$ npm run android.testingbot.app
-```
-
-### LambdaTest
-
-This boilerplate provides a setup for testing with LambdaTest.
-Please check the [LambdaTest](./config/lambdatest) folder to see the setup for iOS and Android.
-
-Make sure you install the latest version of the `wdio-lambdatest-service` with:
-
-```shell
-npm i wdio-lambdatest-service --save-dev
-```
-
-There are 4 scripts that can be used.
-See the [`package.json`](./package.json), to execute the tests in the cloud:
-
-```sh
-# To run browser tests in iOS Simulator
-npm run ios.lt.browser.simulator
-```
-```sh
-# To run browser tests in iOS Real Device
-npm run ios.lt.browser.realdevice
-```
-```sh
-# To run browser tests in Android Emulator
-npm run android.lt.browser.emulator
-```
-```sh
-# To run browser tests in Android Real Device
-npm run android.lt.browser.realdevice
+# Mobile browsers
+APPIUM_HOST=appium.example.com npm run android.remote.browser
+APPIUM_HOST=appium.example.com npm run ios.remote.browser
 ```
 
 ## FAQ
