@@ -7,5 +7,4 @@ import { createMobileConfig } from './providers.js';
 export const config: WebdriverIO.Config = createMobileConfig({
     type: 'app',
     suite: 'cucumber',
-    framework: 'cucumber',
 });

@@ -60,7 +60,7 @@ npm install
 
 ### Android Emulator
 
-The local Android app configs default to `Pixel 10` on Android `17.0` with UDID `emulator-5554`. Use `adb devices` to find your emulator's UDID and override the defaults as needed:
+The local Android app configs default to `Pixel 10` on Android `17.0` with UDID `emulator-5554`. Use `adb devices` to find your emulator's UDID and override the defaults as needed. CI intentionally overrides these defaults with `ANDROID_DEVICE_NAME=Pixel 7 Pro` and `ANDROID_PLATFORM_VERSION=15.0`, while the local defaults target a recent developer emulator:
 
 ```sh
 DEVICE_NAME="Pixel 8" PLATFORM_VERSION="15.0" ANDROID_UDID="emulator-5556" npm run android.app
@@ -84,7 +84,7 @@ Install Xcode and an iOS Simulator runtime, then run the local iOS app suite:
 npm run ios.app
 ```
 
-The default simulator is `iPhone 16 Pro` on iOS `18.2`. Override them when needed:
+The default simulator is read from [`ci/simulator.json`](./ci/simulator.json) (`iPhone 16 Pro` on iOS `18.5`), the same pin used by the CI preparation script. Override it when needed:
 
 ```sh
 DEVICE_NAME="iPhone 16" PLATFORM_VERSION="26.0" npm run ios.app
@@ -95,7 +95,7 @@ To automatically boot the iOS simulator if it is not already started and run the
 ```sh
 ./scripts/run-ios-app.sh
 ./scripts/run-ios-app.sh --spec tests/specs/app.login.spec.ts
-IOS_DEVICE_NAME="iPhone 16" IOS_PLATFORM_VERSION="18.2" ./scripts/run-ios-app.sh
+IOS_DEVICE_NAME="iPhone 16" IOS_PLATFORM_VERSION="18.5" ./scripts/run-ios-app.sh
 ```
 
 The [iOS App Tests (GitHub Simulator) workflow](./.github/workflows/e2e-ios-simulator.yml) runs the same suite on a GitHub-hosted iPhone 16 Pro simulator with iOS 18.5. It runs on pull requests, pushes to `main`, and manual dispatches from the Actions tab. The `ios-simulator-test-reports` artifact contains any Allure results and Appium logs produced by the job.
@@ -155,6 +155,8 @@ The normalized environment contract is:
 | `BUILD_NAME` | any string | Cloud dashboard build name |
 
 The older `ANDROID_DEVICE_NAME`, `ANDROID_PLATFORM_VERSION`, `ANDROID_UDID`, `IOS_DEVICE_NAME`, `IOS_PLATFORM_VERSION`, and `IOS_UDID` variables are still read for backwards compatibility.
+
+App identifiers follow [`tests/helpers/AppConfig.ts`](./tests/helpers/AppConfig.ts): `APP_ANDROID_PACKAGE` (default `com.wdiodemoapp`) and `APP_IOS_BUNDLE_ID` (default `org.wdiodemoapp`). `APP_ANDROID_APP_WAIT_ACTIVITY` overrides the derived `${APP_ANDROID_PACKAGE}.MainActivity` value.
 
 Since we do not have Appium installed as part of this package we are going to use the globally installed version of Appium. This is configured in [`providers.ts`](./config/providers.ts).
 
@@ -509,11 +511,15 @@ Use `WDIO_TARGET=remote` to run against any Appium server that is not managed lo
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `APPIUM_HOST` | `localhost` | Appium server host |
-| `APPIUM_PORT` | `4723` | Appium server port |
+| `APPIUM_PORT` | `4723` (`http`), `443` (`https`) | Appium server port |
 | `APPIUM_PATH` | `/` | WebDriver base path |
 | `APPIUM_PROTOCOL` | `http` | `http` or `https` |
 | `APPIUM_USER` | unset | Basic-auth user |
 | `APPIUM_KEY` | unset | Basic-auth key |
+| `APPIUM_HEADERS` | unset | JSON object of extra request headers, for example a bearer token |
+| `APPIUM_CAPABILITIES_JSON` | unset | JSON object merged onto the generated capability |
+
+`APP` is required for remote app runs. The only exception is when `APPIUM_CAPABILITIES_JSON` supplies `appium:app`, `appium:appPackage`, or `appium:bundleId` (directly or through `appium:options`). The default port follows the protocol: `443` for `https` and `4723` for `http`.
 
 Set `APP` to the app path or download URL expected by the remote server, then use one of the remote scripts:
 

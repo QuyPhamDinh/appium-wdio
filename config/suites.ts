@@ -58,6 +58,13 @@ export function getSuite(
     platform: Platform,
     isRealDevice: boolean,
 ): SuiteDefinition {
+    if (isRealDevice && name === 'biometrics') {
+        throw new Error(
+            'The biometrics suite requires an emulator or simulator; '
+            + 'set IS_REAL_DEVICE=false or choose a different suite.',
+        );
+    }
+
     const suite = suites[name];
     const exclude = new Set([
         ...(suite.exclude ?? []),

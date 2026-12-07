@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import url from 'node:url';
-import type { Options } from '@wdio/types';
-import { config as sharedConfig } from './wdio.shared.conf.js';
+import type { Frameworks, Options } from '@wdio/types';
+import {
+    captureFailureScreenshot,
+    config as sharedConfig,
+} from './wdio.shared.conf.js';
 import {
     getSuite,
     type Platform,
@@ -39,12 +43,36 @@ declare global {
 
 export type Target = 'local' | 'saucelabs' | 'remote';
 export type TestType = 'app' | 'browser';
-export type Framework = 'mocha' | 'cucumber';
 
 const TARGETS: Target[] = ['local', 'saucelabs', 'remote'];
 const SUITE_NAMES: SuiteName[] = ['app', 'app-ci', 'biometrics', 'browser', 'cucumber'];
 const configDirectory = url.fileURLToPath(new URL('.', import.meta.url));
 const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+
+const androidAppPackage = process.env.APP_ANDROID_PACKAGE || 'com.wdiodemoapp';
+const androidAppWaitActivity = process.env.APP_ANDROID_APP_WAIT_ACTIVITY
+    || `${androidAppPackage}.MainActivity`;
+const iosBundleId = process.env.APP_IOS_BUNDLE_ID || 'org.wdiodemoapp';
+
+interface SimulatorPin {
+    device?: string;
+    runtime?: string;
+}
+
+function readSimulatorPin(): SimulatorPin {
+    try {
+        const contents = readFileSync(
+            join(configDirectory, '..', 'ci', 'simulator.json'),
+            'utf8',
+        );
+        const parsed = JSON.parse(contents) as SimulatorPin;
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+const simulatorPin = readSimulatorPin();
 
 interface RunContext {
     target: Target;
@@ -54,7 +82,7 @@ interface RunContext {
     isRealDevice: boolean;
     deviceName: string;
     platformVersion?: string;
-    appPath: string;
+    appPath?: string;
     buildName: string;
 }
 
@@ -63,7 +91,6 @@ export interface CreateMobileConfigOptions {
     target?: Target;
     platform?: Platform;
     suite?: SuiteName;
-    framework?: Framework;
 }
 
 function envFirst(...names: string[]): string | undefined {
@@ -78,14 +105,39 @@ function envFirst(...names: string[]): string | undefined {
 
 function readBoolean(name: string, fallback: boolean): boolean {
     const value = process.env[name];
-    if (value === undefined || value === '') {
+    if (value === undefined || value.trim() === '') {
         return fallback;
     }
-    return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
+    return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+function parseJsonObject(name: string): Record<string, unknown> | undefined {
+    const value = process.env[name];
+    if (value === undefined || value.trim() === '') {
+        return undefined;
+    }
+
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(value);
+    } catch (error) {
+        throw new Error(
+            `${name} must be valid JSON: ${(error as Error).message}`,
+        );
+    }
+
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(`${name} must be a JSON object.`);
+    }
+    return parsed as Record<string, unknown>;
+}
+
+function simulatorRuntimeVersion(runtime: string | undefined): string | undefined {
+    return runtime?.match(/\d+(?:\.\d+)*/)?.[0];
 }
 
 export function resolveTarget(value = process.env.WDIO_TARGET): Target {
-    const target = (value ?? 'local').toLowerCase() as Target;
+    const target = (value?.trim() || 'local').toLowerCase() as Target;
     if (!TARGETS.includes(target)) {
         throw new Error(
             `Unsupported WDIO_TARGET "${value}". Expected one of: ${TARGETS.join(', ')}.`,
@@ -95,7 +147,7 @@ export function resolveTarget(value = process.env.WDIO_TARGET): Target {
 }
 
 export function resolvePlatform(value = process.env.PLATFORM): Platform {
-    const platform = (value ?? '').toLowerCase() as Platform;
+    const platform = (value?.trim() || '').toLowerCase() as Platform;
     if (platform !== 'android' && platform !== 'ios') {
         throw new Error(
             `Set PLATFORM to "android" or "ios". Received ${JSON.stringify(value)}.`,
@@ -145,7 +197,15 @@ function resolveDeviceName(
     if (type === 'browser') {
         return platform === 'ios' ? 'iPhone 15' : 'Pixel_7_Pro_Android_14_API_34';
     }
-    return platform === 'ios' ? 'iPhone 16 Pro' : 'Pixel 10';
+
+    if (platform === 'ios') {
+        // Keep local defaults in sync with the simulator pinned for CI.
+        return simulatorPin.device || 'iPhone 16 Pro';
+    }
+
+    // Local Android defaults target a recent developer emulator. CI overrides
+    // them with ANDROID_DEVICE_NAME=Pixel 7 Pro and Android 15.0.
+    return 'Pixel 10';
 }
 
 function resolvePlatformVersion(
@@ -173,10 +233,22 @@ function resolvePlatformVersion(
     if (type === 'browser') {
         return platform === 'ios' ? '17.2' : '14.0';
     }
-    return platform === 'ios' ? '18.2' : '17.0';
+
+    if (platform === 'ios') {
+        // Keep local defaults in sync with the simulator pinned for CI.
+        return simulatorRuntimeVersion(simulatorPin.runtime) || '18.5';
+    }
+
+    // CI overrides this with ANDROID_PLATFORM_VERSION=15.0.
+    return '17.0';
 }
 
-function resolveAppPath(target: Target, platform: Platform): string {
+function resolveAppPath(target: Target, platform: Platform): string | undefined {
+    if (target === 'remote') {
+        // A remote server cannot read the local ./apps directory.
+        return process.env.APP;
+    }
+
     const override = process.env.APP;
     if (override) {
         return override;
@@ -219,6 +291,76 @@ function resolveBuildName(
             ? 'Remote Appium'
             : 'Local';
     return `WebdriverIO Native Demo app, ${platformLabel} ${deviceKind} (${targetLabel}): ${Date.now()}`;
+}
+
+function resolveRemoteProtocol(): 'http' | 'https' {
+    const protocol = (process.env.APPIUM_PROTOCOL || 'http').trim().toLowerCase();
+    if (protocol !== 'http' && protocol !== 'https') {
+        throw new Error(
+            `APPIUM_PROTOCOL must be "http" or "https", received ${JSON.stringify(process.env.APPIUM_PROTOCOL)}.`,
+        );
+    }
+    return protocol;
+}
+
+function resolveRemotePort(protocol: 'http' | 'https'): number {
+    const fallback = protocol === 'https' ? 443 : 4723;
+    const value = process.env.APPIUM_PORT;
+    if (value === undefined || value.trim() === '') {
+        return fallback;
+    }
+
+    const port = Number(value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(
+            `APPIUM_PORT must be an integer between 1 and 65535, received "${value}".`,
+        );
+    }
+    return port;
+}
+
+function resolveRemoteHeaders(): Record<string, string> | undefined {
+    const parsed = parseJsonObject('APPIUM_HEADERS');
+    if (!parsed) {
+        return undefined;
+    }
+
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(parsed)) {
+        if (typeof value !== 'string') {
+            throw new Error(`APPIUM_HEADERS["${name}"] must be a string.`);
+        }
+        headers[name] = value;
+    }
+    return headers;
+}
+
+function resolveRemoteCapabilities(): WebdriverIO.Capabilities | undefined {
+    return parseJsonObject('APPIUM_CAPABILITIES_JSON') as
+        | WebdriverIO.Capabilities
+        | undefined;
+}
+
+function hasRemoteAppTarget(
+    capabilities: WebdriverIO.Capabilities | undefined,
+): boolean {
+    if (!capabilities) {
+        return false;
+    }
+
+    const record = capabilities as Record<string, unknown>;
+    const appKeys = ['appium:app', 'appium:appPackage', 'appium:bundleId'];
+    if (appKeys.some((key) => record[key] !== undefined)) {
+        return true;
+    }
+
+    const appiumOptions = record['appium:options'];
+    return !!appiumOptions
+        && typeof appiumOptions === 'object'
+        && !Array.isArray(appiumOptions)
+        && ['app', 'appPackage', 'bundleId'].some(
+            (key) => (appiumOptions as Record<string, unknown>)[key] !== undefined,
+        );
 }
 
 const appiumService: NonNullable<WebdriverIO.Config['services']> = [
@@ -271,24 +413,28 @@ function providerConfig(context: RunContext): Partial<WebdriverIO.Config> {
             region: (process.env.REGION || 'us') as Options.SauceRegions,
             connectionRetryTimeout: 180000,
             specFileRetries: 2,
-            logLevel: 'silent',
+            logLevel: 'warn',
             ...(!context.isRealDevice && { maxInstances: 25 }),
             ...(context.platform === 'android' && !context.isRealDevice && {
                 autoXvfb: false,
             }),
         };
-    case 'remote':
+    case 'remote': {
+        const protocol = resolveRemoteProtocol();
+        const headers = resolveRemoteHeaders();
         return {
             hostname: process.env.APPIUM_HOST || 'localhost',
-            port: Number(process.env.APPIUM_PORT || 4723),
+            port: resolveRemotePort(protocol),
             path: process.env.APPIUM_PATH || '/',
-            protocol: process.env.APPIUM_PROTOCOL || 'http',
+            protocol,
+            ...(headers && { headers }),
             user: process.env.APPIUM_USER,
             key: process.env.APPIUM_KEY,
             connectionRetryTimeout: 180000,
             specFileRetries: 1,
             ...(context.platform === 'android' && { autoXvfb: false }),
         };
+    }
     }
 }
 
@@ -306,8 +452,8 @@ function localAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
             ...(androidUdid && { 'appium:udid': androidUdid }),
             'appium:orientation': 'PORTRAIT',
             'appium:automationName': 'UiAutomator2',
-            'appium:app': context.appPath,
-            'appium:appWaitActivity': 'com.wdiodemoapp.MainActivity',
+            ...(context.appPath && { 'appium:app': context.appPath }),
+            'appium:appWaitActivity': androidAppWaitActivity,
             'appium:newCommandTimeout': 240,
         };
     }
@@ -325,6 +471,7 @@ function localAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
     const isAppPreinstalled = context.target === 'local'
         && isGitHubActions
         && process.env.IOS_APP_PREINSTALLED === 'true';
+    const iosUdid = envFirst('IOS_UDID', 'DEVICE_UDID');
 
     return {
         platformName: 'iOS',
@@ -333,9 +480,7 @@ function localAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
         ...(context.platformVersion && {
             'appium:platformVersion': context.platformVersion,
         }),
-        ...(envFirst('IOS_UDID', 'DEVICE_UDID') && {
-            'appium:udid': envFirst('IOS_UDID', 'DEVICE_UDID'),
-        }),
+        ...(iosUdid && { 'appium:udid': iosUdid }),
         ...wdaCapabilities,
         ...(isAppPreinstalled && {
             'appium:noReset': true,
@@ -350,8 +495,8 @@ function localAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
         }),
         'appium:orientation': 'PORTRAIT',
         'appium:automationName': 'XCUITest',
-        'appium:app': context.appPath,
-        'appium:bundleId': 'org.wdiodemoapp',
+        ...(context.appPath && { 'appium:app': context.appPath }),
+        'appium:bundleId': iosBundleId,
         'appium:newCommandTimeout': 240,
         'appium:webviewConnectTimeout': 20 * 1000,
         'appium:additionalWebviewBundleIds': ['*'],
@@ -369,8 +514,8 @@ function sauceAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
             }),
             'appium:automationName': 'UiAutomator2',
             'appium:orientation': 'PORTRAIT',
-            'appium:app': context.appPath,
-            'appium:appWaitActivity': 'com.wdiodemoapp.MainActivity',
+            ...(context.appPath && { 'appium:app': context.appPath }),
+            'appium:appWaitActivity': androidAppWaitActivity,
             'appium:newCommandTimeout': 240,
             'sauce:options': {
                 build: context.buildName,
@@ -397,14 +542,15 @@ function sauceAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
                 build: context.buildName,
             },
             'appium:newCommandTimeout': 240,
-            'appium:app': context.appPath,
-            'appium:appWaitActivity': 'com.wdiodemoapp.MainActivity',
+            ...(context.appPath && { 'appium:app': context.appPath }),
+            'appium:appWaitActivity': androidAppWaitActivity,
             'appium:language': 'en',
             'appium:locale': 'en',
         };
     }
 
     return {
+        ...(context.isRealDevice && { 'wdio:maxInstances': 5 }),
         platformName: 'iOS',
         'appium:deviceName': context.deviceName,
         ...(context.platformVersion && {
@@ -412,7 +558,7 @@ function sauceAppCapabilities(context: RunContext): WebdriverIO.Capabilities {
         }),
         'appium:automationName': 'XCUITest',
         'appium:orientation': 'PORTRAIT',
-        'appium:app': context.appPath,
+        ...(context.appPath && { 'appium:app': context.appPath }),
         'appium:newCommandTimeout': 240,
         'sauce:options': {
             build: context.buildName,
@@ -468,16 +614,35 @@ function browserCapabilities(context: RunContext): WebdriverIO.Capabilities {
 export function createMobileConfig(
     options: CreateMobileConfigOptions = {},
 ): WebdriverIO.Config {
-    const type = options.type ?? 'app';
-    const target = options.target ?? resolveTarget();
-    const platform = options.platform ?? resolvePlatform();
+    const requestedType = options.type ?? 'app';
     const suiteName = options.suite
-        ?? (type === 'browser'
+        ?? (requestedType === 'browser'
             ? 'browser'
             : resolveSuiteName(process.env.WDIO_SUITE, 'app'));
-    const framework = options.framework ?? 'mocha';
+    // The suite is the source of truth: browser suites use browser
+    // capabilities and Cucumber suites use the Cucumber framework.
+    const type: TestType = suiteName === 'browser' ? 'browser' : 'app';
+    const framework = suiteName === 'cucumber' ? 'cucumber' : 'mocha';
+    const target = options.target ?? resolveTarget();
+    const platform = options.platform ?? resolvePlatform();
     const isRealDevice = readBoolean('IS_REAL_DEVICE', false);
     const suite = getSuite(suiteName, platform, isRealDevice);
+    const remoteCapabilities = target === 'remote'
+        ? resolveRemoteCapabilities()
+        : undefined;
+
+    if (
+        target === 'remote'
+        && type === 'app'
+        && !process.env.APP
+        && !hasRemoteAppTarget(remoteCapabilities)
+    ) {
+        throw new Error(
+            'WDIO_TARGET=remote requires APP (or an appium:app, appium:appPackage, '
+            + 'or appium:bundleId entry in APPIUM_CAPABILITIES_JSON).',
+        );
+    }
+
     const context: RunContext = {
         target,
         platform,
@@ -489,6 +654,9 @@ export function createMobileConfig(
         appPath: resolveAppPath(target, platform),
         buildName: resolveBuildName(target, platform, isRealDevice),
     };
+    const capability = type === 'app'
+        ? appCapabilities(context)
+        : browserCapabilities(context);
 
     const config: WebdriverIO.Config = {
         ...sharedConfig,
@@ -496,7 +664,10 @@ export function createMobileConfig(
         specs: suite.specs,
         ...(suite.exclude && { exclude: suite.exclude }),
         capabilities: [
-            type === 'app' ? appCapabilities(context) : browserCapabilities(context),
+            {
+                ...capability,
+                ...(remoteCapabilities ?? {}),
+            },
         ],
     };
 
@@ -505,9 +676,9 @@ export function createMobileConfig(
     }
 
     delete config.mochaOpts;
-    return {
+    const cucumberConfig = {
         ...config,
-        framework: 'cucumber',
+        framework: 'cucumber' as const,
         cucumberOpts: {
             tags: platform === 'ios' ? '@ios' : '@android',
             require: [join(configDirectory, '..', 'tests', 'steps', '**', '*.ts')],
@@ -522,5 +693,17 @@ export function createMobileConfig(
             ignoreUndefinedDefinitions: false,
             scenarioLevelReporter: false,
         },
+        afterStep: async (
+            step: Frameworks.PickleStep,
+            _scenario: unknown,
+            result: Frameworks.PickleResult,
+        ) => {
+            if (result.passed) {
+                return;
+            }
+            await captureFailureScreenshot(step.text || 'cucumber-step');
+        },
     };
+
+    return cucumberConfig as WebdriverIO.Config;
 }
