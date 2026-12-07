@@ -1,105 +1,71 @@
 /**
- * All not needed configurations, for this boilerplate, are removed.
- * If you want to know which configuration options you have then you can
- * check https://webdriver.io/docs/configurationfile
+ * Configuration shared by every target and platform.
+ *
+ * Target specific behavior (local Appium, Sauce Labs, remote Appium) lives in
+ * `providers.ts`, and spec selection lives in `suites.ts`.
  */
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Services } from '@wdio/types';
+
+const captureFailureScreenshot: NonNullable<Services.HookFunctions['afterTest']> = async (
+    test,
+    _context,
+    { error },
+) => {
+    if (!error || typeof driver === 'undefined') {
+        return;
+    }
+
+    const directory = join('logs', 'screenshots');
+    const title = test?.title
+        ?.replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .slice(0, 100) || 'failure';
+    try {
+        await mkdir(directory, { recursive: true });
+        await driver.saveScreenshot(join(directory, `${title}-${randomUUID()}.png`));
+    } catch (captureError) {
+        console.warn(`Could not save a screenshot for ${title}`, captureError);
+    }
+};
+
 export const config: WebdriverIO.Config = {
-    //
-    // ====================
-    // Runner Configuration
-    // ====================
     //
     // ==================
     // Specify Test Files
     // ==================
-    // The test-files are specified in:
-    // - wdio.android.browser.conf.ts
-    // - wdio.android.app.conf.ts
-    // - wdio.ios.browser.conf.ts
-    // - wdio.ios.app.conf.ts
-    //
-    /**
-     * NOTE: This is just a place holder and will be overwritten by each specific configuration
-     */
+    // Suites are selected in `suites.ts`; each entry point fills this in.
     specs: [],
     //
     // ============
     // Capabilities
     // ============
-    // The capabilities are specified in:
-    // - wdio.android.browser.conf.ts
-    // - wdio.android.app.conf.ts
-    // - wdio.ios.browser.conf.ts
-    // - wdio.ios.app.conf.ts
-    //
-    /**
-     * NOTE: This is just a place holder and will be overwritten by each specific configuration
-     */
+    // Capabilities are built by `providers.ts`; each entry point fills this in.
     capabilities: [],
     //
     // ===================
     // Test Configurations
     // ===================
-    // Define all options that are relevant for the WebdriverIO instance here
-    //
-    // Level of logging verbosity: trace | debug | info | warn | error | silent
-    logLevel: (process.env.WDIO_LOG_LEVEL || (process.env.GITHUB_ACTIONS === 'true' ? 'warn' : 'info')) as NonNullable<WebdriverIO.Config['logLevel']>,
-    // Keep noisy internal services quiet on stdout; full Appium logs go to ./logs/appium.log
+    logLevel: (
+        process.env.WDIO_LOG_LEVEL
+        || (process.env.GITHUB_ACTIONS === 'true' ? 'warn' : 'info')
+    ) as NonNullable<WebdriverIO.Config['logLevel']>,
     logLevels: {
         webdriver: (process.env.WDIO_LOG_LEVEL || 'warn') as NonNullable<WebdriverIO.Config['logLevel']>,
         '@wdio/appium-service': 'error',
         '@wdio/utils': 'error',
     },
-    //
-    // If you only want to run your tests until a specific amount of tests have failed use
-    // bail (default is 0 - don't bail, run all tests).
     bail: 0,
-    // Set a base URL in order to shorten url command calls. If your `url` parameter starts
-    // with `/`, the base url gets prepended, not including the path portion of your baseUrl.
-    // If your `url` parameter starts without a scheme or `/` (like `some/path`), the base url
-    // gets prepended directly.
     baseUrl: 'http://the-internet.herokuapp.com',
-    // Default timeout for all waitFor* commands.
-    /**
-     * NOTE: This has been increased for more stable Appium Native app
-     * tests because they can take a bit longer.
-     */
     waitforTimeout: 45000,
-    // Default timeout in milliseconds for request
-    // if browser driver or grid doesn't send response
     connectionRetryTimeout: 120000,
-    // Default request retries count
     connectionRetryCount: 3,
-    // Test runner services
-    // Services take over a specific job you don't want to take care of. They enhance
-    // your test setup with almost no effort. Unlike plugins, they don't add new
-    // commands. Instead, they hook themselves up into the test process.
-    //
-    // Services are empty here but will be defined in the
-    // - wdio.shared.browserstack.conf.ts
-    // - wdio.shared.local.appium.conf.ts
-    // - wdio.shared.sauce.conf.ts
-    // configuration files
     services: [],
-    // Framework you want to run your specs with.
-    // The following are supported: Mocha, Jasmine, and Cucumber
-    // see also: https://webdriver.io/docs/frameworks
-    //
-    // Make sure you have the wdio adapter package for the specific framework installed
-    // before running any tests.
     framework: 'mocha',
-    // The number of times to retry the entire spec file when it fails as a whole
-    // specFileRetries: 1,
-    //
-    // Delay in seconds between the spec file retry attempts
-    // specFileRetriesDelay: 0,
-    //
-    // Whether or not retried spec files should be retried immediately or deferred to the end of the queue
-    // specFileRetriesDeferred: false,
     //
     // Test reporter for stdout.
-    // The only one supported by default is 'dot'
-    // see also: https://webdriver.io/docs/dot-reporter
+    // Allure and JUnit are shared so every target produces the same artifacts.
     reporters: [
         'spec',
         [
@@ -111,26 +77,24 @@ export const config: WebdriverIO.Config = {
                 disableWebdriverScreenshotsReporting: false,
             },
         ],
+        [
+            'junit',
+            {
+                outputDir: 'junit-results',
+                outputFileFormat: ({ cid }: { cid: string }) => `wdio-${cid}.xml`,
+            },
+        ],
     ],
-    // Options to be passed to Mocha.
     mochaOpts: {
         ui: 'bdd',
-        /**
-         * NOTE: This has been increased for more stable Appium Native app
-         * tests because they can take a bit longer.
-         */
         timeout: 3 * 60 * 1000, // 3min
     },
     //
     // =====
     // Hooks
     // =====
-    // WebdriverIO provides several hooks you can use to interfere with the test process in order to enhance
-    // it and to build services around it. You can either apply a single function or an array of
-    // methods to it. If one of them returns with a promise, WebdriverIO will wait until that promise got
-    // resolved to continue.
-    //
-    /**
-     * NOTE: No Hooks are used in this project, but feel free to add them if you need them.
-     */
+    // Keep a screenshot for every failed test/hook so CI failures are easier
+    // to diagnose without reproducing locally.
+    afterTest: captureFailureScreenshot,
+    afterHook: captureFailureScreenshot,
 };
