@@ -1,6 +1,6 @@
 import { Given, When } from '@wdio/cucumber-framework';
 import TabBar from '../screenobjects/components/TabBar.js';
-import { activateDemoApp, getAppId, relaunchApp, sendAppToBackground } from '../helpers/Utils.js';
+import { activateDemoApp, getAppId, relaunchApp, sendAppToBackground, terminateApp } from '../helpers/Utils.js';
 
 const ANDROID_APP_STATE = {
     BACKGROUND: 3,
@@ -59,7 +59,7 @@ When('I kill the background Android app process', async () => {
 });
 
 When('I terminate the demo app', async () => {
-    await driver.execute('mobile: terminateApp', { bundleId: getAppId() });
+    await terminateApp(getAppId());
 });
 
 When('I activate the demo app', async () => {

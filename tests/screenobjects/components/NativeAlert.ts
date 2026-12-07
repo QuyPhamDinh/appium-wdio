@@ -66,7 +66,7 @@ class NativeAlert {
             return;
         }
 
-        const buttonSelector = SELECTORS.ANDROID.ALERT_BUTTON.replace(/{BUTTON_TEXT}/, selector.toUpperCase());
+        const buttonSelector = SELECTORS.ANDROID.ALERT_BUTTON.replace(/{BUTTON_TEXT}/, selector);
         await $(buttonSelector).click();
     }
 

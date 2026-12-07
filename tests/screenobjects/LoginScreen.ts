@@ -1,5 +1,5 @@
 import AppScreen from './AppScreen.js';
-import { dismissKeyboardIfShown, typeSecureText, typeText } from '../helpers/Utils.js';
+import { byTestId, dismissKeyboardIfShown, selectPlatform, typeSecureText, typeText } from '../helpers/Utils.js';
 
 const SELECTORS = {
     SCREEN: '~Login-screen',
@@ -12,18 +12,19 @@ class LoginScreen extends AppScreen {
 
     get screen () {return $(SELECTORS.SCREEN);}
     private get headerText () {
-        return $(driver.isIOS
-            ? '-ios predicate string:type == "XCUIElementTypeStaticText" AND name == "Login / Sign up Form"'
-            : '//*[@text="Login / Sign up Form"]');
+        return $(selectPlatform({
+            ios: '-ios predicate string:type == "XCUIElementTypeStaticText" AND name == "Login / Sign up Form"',
+            android: '//*[@text="Login / Sign up Form"]',
+        }));
     }
-    private get loginContainerButton () {return $('~button-login-container');}
-    private get signUpContainerButton () {return $('~button-sign-up-container');}
-    private get loginButton () {return $('~button-LOGIN');}
-    private get signUpButton () {return $('~button-SIGN UP');}
-    private get email () {return $('~input-email');}
-    private get password () {return $('~input-password');}
-    private get repeatPassword () {return $('~input-repeat-password');}
-    private get biometricButton () {return $('~button-biometric');}
+    private get loginContainerButton () {return $(byTestId('button-login-container'));}
+    private get signUpContainerButton () {return $(byTestId('button-sign-up-container'));}
+    private get loginButton () {return $(byTestId('button-LOGIN'));}
+    private get signUpButton () {return $(byTestId('button-SIGN UP'));}
+    private get email () {return $(byTestId('input-email'));}
+    private get password () {return $(byTestId('input-password'));}
+    private get repeatPassword () {return $(byTestId('input-repeat-password'));}
+    private get biometricButton () {return $(byTestId('button-biometric'));}
 
     async isBiometricButtonDisplayed () {
         return this.biometricButton.isDisplayed();
@@ -46,12 +47,6 @@ class LoginScreen extends AppScreen {
     private async submitForm(submitButton: ChainablePromiseElement) {
         const dismissTarget = (await this.headerText.isDisplayed()) ? this.headerText : this.screen;
         await dismissKeyboardIfShown(dismissTarget);
-        if (driver.isIOS && (await driver.isKeyboardShown())) {
-            await driver.waitUntil(async () => !(await driver.isKeyboardShown()), {
-                timeout: 2000,
-                interval: 100,
-            }).catch(() => undefined);
-        }
         // On smaller screens there could be a possibility that the button is not shown
         // This uses the "new" `scrollIntoView` method that now also supports native apps
         await submitButton.scrollIntoView({
