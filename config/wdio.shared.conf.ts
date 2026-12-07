@@ -9,25 +9,35 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Services } from '@wdio/types';
 
-const captureFailureScreenshot: NonNullable<Services.HookFunctions['afterTest']> = async (
-    test,
-    _context,
-    { error },
-) => {
-    if (!error || typeof driver === 'undefined') {
+/**
+ * Save a failure screenshot. Shared by the Mocha and Cucumber hooks.
+ */
+export async function captureFailureScreenshot(title: string): Promise<void> {
+    if (typeof driver === 'undefined') {
         return;
     }
 
     const directory = join('logs', 'screenshots');
-    const title = test?.title
-        ?.replace(/[^a-zA-Z0-9_-]+/g, '_')
+    const safeTitle = title
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
         .slice(0, 100) || 'failure';
     try {
         await mkdir(directory, { recursive: true });
-        await driver.saveScreenshot(join(directory, `${title}-${randomUUID()}.png`));
+        await driver.saveScreenshot(join(directory, `${safeTitle}-${randomUUID()}.png`));
     } catch (captureError) {
-        console.warn(`Could not save a screenshot for ${title}`, captureError);
+        console.warn(`Could not save a screenshot for ${safeTitle}`, captureError);
     }
+}
+
+const captureTestFailure: NonNullable<Services.HookFunctions['afterTest']> = async (
+    test,
+    _context,
+    { error },
+) => {
+    if (!error) {
+        return;
+    }
+    await captureFailureScreenshot(test?.title || 'failure');
 };
 
 export const config: WebdriverIO.Config = {
@@ -95,6 +105,6 @@ export const config: WebdriverIO.Config = {
     // =====
     // Keep a screenshot for every failed test/hook so CI failures are easier
     // to diagnose without reproducing locally.
-    afterTest: captureFailureScreenshot,
-    afterHook: captureFailureScreenshot,
+    afterTest: captureTestFailure,
+    afterHook: captureTestFailure,
 };

@@ -1,8 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IOS_DEVICE_NAME="${IOS_DEVICE_NAME:-iPhone 16 Pro}"
-IOS_PLATFORM_VERSION="${IOS_PLATFORM_VERSION:-18.2}"
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$script_dir/.." && pwd)
+simulator_pin="$repo_root/ci/simulator.json"
+
+pin_device=""
+pin_version=""
+if [[ -f "$simulator_pin" ]]; then
+    pin_values=$(node -e '
+        const pin = require(process.argv[1]);
+        if (typeof pin.device !== "string" || typeof pin.runtime !== "string") {
+            process.exit(0);
+        }
+        process.stdout.write(`${pin.device}\t${pin.runtime.replace(/^iOS /, "")}`);
+    ' "$simulator_pin")
+    IFS=$'\t' read -r pin_device pin_version <<< "$pin_values"
+fi
+
+IOS_DEVICE_NAME="${IOS_DEVICE_NAME:-${pin_device:-iPhone 16 Pro}}"
+IOS_PLATFORM_VERSION="${IOS_PLATFORM_VERSION:-${pin_version:-18.5}}"
 
 resolve_simulator() {
     xcrun simctl list devices available --json | node -e '
