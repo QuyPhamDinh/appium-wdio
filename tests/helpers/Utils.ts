@@ -5,9 +5,14 @@ export type DeepLinkOptions = {
     appId?: string;
 };
 
-/** Build a test-id selector using the locator syntax supported by each driver. */
+/** Build an accessibility ID selector supported by both mobile drivers. */
 export function byTestId(id: string): string {
-    return driver.isIOS ? `~${id}` : `//*[@resource-id="${id}"]`;
+    return `~${id}`;
+}
+
+/** Build an Android resource ID selector for views that expose resource IDs. */
+export function byResourceId(id: string): string {
+    return `//*[@resource-id="${id}"]`;
 }
 
 /** Keep platform selection at the helper boundary for shared workflows. */
