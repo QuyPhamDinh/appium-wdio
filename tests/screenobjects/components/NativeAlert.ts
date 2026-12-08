@@ -82,6 +82,26 @@ class NativeAlert {
     }
 
     /**
+     * Dismiss the native alert if it is currently shown.
+     *
+     * This is a best-effort cleanup guard for a failed test: it never waits
+     * for an alert to appear and does nothing when there is no alert.
+     *
+     * @returns `true` when an alert was dismissed
+     */
+    static async dismissIfShown (buttonText = 'OK'): Promise<boolean> {
+        const selector = driver.isAndroid
+            ? SELECTORS.ANDROID.ALERT_TITLE
+            : SELECTORS.IOS.ALERT;
+        if (!(await $(selector).isExisting().catch(() => false))) {
+            return false;
+        }
+
+        await this.tapOnButtonWithText(buttonText);
+        return true;
+    }
+
+    /**
      * Get the alert text
      *
      * iOS:
