@@ -3,8 +3,13 @@ import LoginScreen from '../screenobjects/LoginScreen.js';
 import Biometrics from '../helpers/Biometrics.js';
 import NativeAlert from '../screenobjects/components/NativeAlert.js';
 import AndroidSettings from '../screenobjects/AndroidSettings.js';
-import { activateDemoApp, executeInHomeScreenContext, getAppId, relaunchApp } from '../helpers/Utils.js';
-import { BUNDLE_ID, PACKAGE_NAME } from '../helpers/Constants.js';
+import {
+    activateDemoApp,
+    createAppRelaunchHook,
+    executeInHomeScreenContext,
+    getAppId,
+    relaunchApp,
+} from '../helpers/Utils.js';
 
 /**
  * IMPORTANT!
@@ -14,13 +19,11 @@ import { BUNDLE_ID, PACKAGE_NAME } from '../helpers/Constants.js';
  * you for Android 9.0 (2018) till the latest version of Android.
  */
 describe('WebdriverIO and Appium, when interacting with a biometric button,', () => {
-    let isFirstTest = true;
+    const resetAppAfterFirstTest = createAppRelaunchHook();
 
     beforeEach(async () => {
-        if (!isFirstTest) {
-            await relaunchApp(getAppId());
-        }
-        isFirstTest = false;
+        await dismissLeftoverPrompts();
+        await resetAppAfterFirstTest();
         await goToLoginPage();
 
         // If the biometry is not shown on iOS, enable it on the phone
@@ -28,7 +31,7 @@ describe('WebdriverIO and Appium, when interacting with a biometric button,', ()
             // iOS us pretty straightforward, just enabled it
             await driver.toggleEnrollTouchId(true);
             // restart the app
-            await relaunchApp(BUNDLE_ID);
+            await relaunchApp(getAppId());
 
             // Wait for the app again and go to the login screen
             await goToLoginPage();
@@ -36,7 +39,7 @@ describe('WebdriverIO and Appium, when interacting with a biometric button,', ()
             // Android is more complex, see this method
             await AndroidSettings.enableBiometricLogin();
             // restart the app
-            await relaunchApp(PACKAGE_NAME);
+            await relaunchApp(getAppId());
 
             // Wait for the app again and go to the login screen
             await goToLoginPage();
@@ -121,6 +124,25 @@ describe('WebdriverIO and Appium, when interacting with a biometric button,', ()
         }
     });
 });
+
+/**
+ * Clear a native prompt left behind by a failed test.
+ *
+ * A failed Android biometric attempt leaves the system fingerprint dialog on
+ * top even after the app is relaunched, and a failed iOS attempt can leave the
+ * SpringBoard biometric alert behind. Dismiss both before resetting the app so
+ * the next test starts from a usable screen.
+ */
+async function dismissLeftoverPrompts() {
+    if (driver.isAndroid) {
+        await AndroidSettings.dismissBiometricPromptIfShown().catch(() => undefined);
+        return;
+    }
+
+    await executeInHomeScreenContext(async () => {
+        await NativeAlert.dismissIfShown('Cancel');
+    }).catch(() => undefined);
+}
 
 /**
  * Go to the login screen

@@ -1,16 +1,13 @@
 import TabBar from '../screenobjects/components/TabBar.js';
 import LoginScreen from '../screenobjects/LoginScreen.js';
 import NativeAlert from '../screenobjects/components/NativeAlert.js';
-import { getAppId, relaunchApp } from '../helpers/Utils.js';
+import { createAppRelaunchHook } from '../helpers/Utils.js';
 
 describe('WebdriverIO and Appium, when interacting with a login form,', () => {
-    let isFirstTest = true;
+    const resetAppAfterFirstTest = createAppRelaunchHook();
 
     beforeEach(async () => {
-        if (!isFirstTest) {
-            await relaunchApp(getAppId());
-        }
-        isFirstTest = false;
+        await resetAppAfterFirstTest();
         await TabBar.waitForTabBarShown();
         await TabBar.openLogin();
         await LoginScreen.waitForIsShown(true);

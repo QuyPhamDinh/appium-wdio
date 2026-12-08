@@ -325,6 +325,25 @@ export function getAppId(): string {
 }
 
 /**
+ * Create a hook that relaunches the app before every test except the first.
+ *
+ * The first test starts with a fresh session, so relaunching it again only adds
+ * startup time. Later tests need a clean app state, and switching back to the
+ * native context makes the hook safe even if a previous test changed context.
+ */
+export function createAppRelaunchHook(): () => Promise<void> {
+    let isFirstTest = true;
+
+    return async () => {
+        if (!isFirstTest) {
+            await relaunchApp(getAppId());
+        }
+        isFirstTest = false;
+        await driver.switchContext('NATIVE_APP');
+    };
+}
+
+/**
  * Activate the demo app, starting it if needed.
  * On iOS, WebDriverAgent's launchApp activates an already-running app.
  */

@@ -1,5 +1,5 @@
-import { DEFAULT_PIN, PACKAGE_NAME } from '../helpers/Constants.js';
-import { activateDemoApp, dismissAndroidAnrDialog } from '../helpers/Utils.js';
+import { DEFAULT_PIN } from '../helpers/Constants.js';
+import { activateDemoApp, dismissAndroidAnrDialog, getAppId } from '../helpers/Utils.js';
 
 /**
  * Labels used by the different Android versions for the biometric settings row.
@@ -209,6 +209,25 @@ class AndroidSettings {
         }, { timeout: 15000, timeoutMsg: 'Android Settings did not open Device unlock' });
     }
 
+    /**
+     * Close a biometric prompt that a failed test left on screen.
+     *
+     * The system fingerprint dialog can outlive `relaunchApp()`, so it must be
+     * dismissed before the next test tries to interact with the app.
+     *
+     * @returns `true` when a prompt was dismissed
+     */
+    async dismissBiometricPromptIfShown(): Promise<boolean> {
+        const cancel = await this.findAndroidElementByMatchingText('Cancel');
+        if (!(await cancel.isDisplayed().catch(() => false))) {
+            return false;
+        }
+
+        await cancel.click().catch(() => undefined);
+        await cancel.waitForDisplayed({ reverse: true, timeout: 5000 }).catch(() => undefined);
+        return true;
+    }
+
     async restoreAfterBiometricLogin() {
         if (!this.testPinSet) {
             return;
@@ -217,7 +236,7 @@ class AndroidSettings {
             await driver.execute('mobile: shell', { command: 'locksettings', args: ['clear', '--old', String(DEFAULT_PIN)] });
             this.testPinSet = false;
         } finally {
-            await activateDemoApp(PACKAGE_NAME);
+            await activateDemoApp(getAppId());
         }
     }
 }
