@@ -390,9 +390,9 @@ function providerConfig(context: RunContext): Partial<WebdriverIO.Config> {
             services: appiumService,
             ...(context.platform === 'android' && { autoXvfb: false }),
             ...(context.platform === 'ios' && isGitHubActions && {
-                connectionRetryTimeout: process.env.IOS_APP_PREINSTALLED === 'true'
-                    ? 420000
-                    : 300000,
+                // XCTest commands need more room than the shared budget, but
+                // should still fail promptly if WebDriverAgent stops responding.
+                connectionRetryTimeout: 180000,
                 connectionRetryCount: 0,
                 specFileRetries: 1,
                 specFileRetriesDelay: 5,

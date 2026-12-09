@@ -68,8 +68,8 @@ export const config: WebdriverIO.Config = {
     },
     bail: 0,
     baseUrl: 'http://the-internet.herokuapp.com',
-    waitforTimeout: 45000,
-    connectionRetryTimeout: 120000,
+    waitforTimeout: 15000,
+    connectionRetryTimeout: 60000,
     connectionRetryCount: 3,
     services: [],
     framework: 'mocha',
@@ -97,7 +97,7 @@ export const config: WebdriverIO.Config = {
     ],
     mochaOpts: {
         ui: 'bdd',
-        timeout: 3 * 60 * 1000, // 3min
+        timeout: 2 * 60 * 1000, // 2min
     },
     //
     // =====
