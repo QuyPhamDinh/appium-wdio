@@ -2,7 +2,7 @@ import { APP_CONFIG } from '../../helpers/AppConfig.js';
 
 const ALERT_TIMEOUT = process.env.GITHUB_ACTIONS === 'true' ? 20000 : 11000;
 
-function xpathLiteral(value: string): string {
+export function xpathLiteral(value: string): string {
     if (!value.includes("'")) {
         return `'${value}'`;
     }

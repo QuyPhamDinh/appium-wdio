@@ -58,6 +58,18 @@ npm install
     - **Android App with Cucumber:** `npm run android.app.cucumber`
     - **iOS App with Cucumber:** `npm run ios.app.cucumber`
 
+### Fast offline checks
+
+Run the device-free checks before opening a pull request:
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+```
+
+`npm test` uses the Node test runner with `tsx` and covers config resolution, suite exclusions, app-id/relaunch helpers, and XPath literal escaping. It finishes in well under two seconds.
+
 ### Android Emulator
 
 The local Android app configs default to `Pixel 10` on Android `17.0` with UDID `emulator-5554`. Use `adb devices` to find your emulator's UDID and override the defaults as needed. CI intentionally overrides these defaults with `ANDROID_DEVICE_NAME=Pixel 7 Pro` and `ANDROID_PLATFORM_VERSION=15.0`, while the local defaults target a recent developer emulator:
