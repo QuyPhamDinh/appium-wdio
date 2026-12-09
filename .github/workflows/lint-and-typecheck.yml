@@ -26,3 +26,5 @@ jobs:
               run: npm run lint
             - name: Run TypeScript typecheck
               run: npm run typecheck
+            - name: Run offline unit tests
+              run: npm test

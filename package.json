@@ -45,6 +45,7 @@
         "android.remote.browser": "WDIO_TARGET=remote PLATFORM=android wdio run config/wdio.mobile.browser.conf.ts",
         "ios.remote.browser": "WDIO_TARGET=remote PLATFORM=ios wdio run config/wdio.mobile.browser.conf.ts",
         "lint": "eslint config tests",
+        "test": "node --import tsx --test tests/unit/*.test.ts",
         "typecheck": "tsc --noEmit",
         "appium:inspector": "npx start-appium-inspector",
         "allure:generate": "allure generate allure-results --clean -o allure-report",
@@ -71,6 +72,7 @@
         "eslint": "^8.57.1",
         "eslint-plugin-wdio": "^9.16.2",
         "ts-node": "^10.9.2",
+        "tsx": "^4.23.15",
         "typescript": "^5.9.3"
     }
 }
